@@ -44,8 +44,8 @@ The app reads environment variables directly; it does not automatically load `.e
 |---|---|---|
 | `SECRET_KEY` | A randomly generated key per process start | Flask session signing. Set a stable secret for sessions that should survive a restart. |
 | `DATABASE` | `<instance folder>/keystone.sqlite3` | SQLite database file path. |
-| `UPLOAD_DIR` | `<instance folder>/uploads` | Compatibility configuration; résumé content is plain text and this directory is not used for résumé uploads. |
-| `MAX_UPLOAD_MB` | `2` | Flask request body size limit in MiB. |
+| `UPLOAD_DIR` | `<instance folder>/uploads` | Directory where the app stores uploaded CV PDFs. The app user needs read and write access. |
+| `MAX_UPLOAD_MB` | `2` | Limit in MiB for PDF file content and the full Flask request body, including form overhead. |
 | `SESSION_COOKIE_SECURE` | Disabled unless set to `1` | Enable the Secure cookie attribute when served over HTTPS. |
 | `PORT` | `8080` for `wsgi.py` | Waitress listening port in the container/WSGI entry point. Flask’s local development server uses its own default unless `--port` is passed. |
 
@@ -69,7 +69,7 @@ Seed or reset the configured local database with:
 python scripts/seed.py --reset
 ```
 
-This deletes the configured SQLite database file, recreates its schema, and inserts fictional demo data: five accounts, three jobs, applications in all four statuses, match-score examples, and future unbooked slots. All demo accounts use `DemoPassw0rd!`; the credentials are local/demo-only and must not be reused for real accounts. See [README.md](README.md#demo-accounts) for account roles and profiles.
+This deletes the configured SQLite database file, recreates its schema, and inserts fictional demo data with five accounts, three jobs, applications in all four statuses, match-score examples, and future unbooked slots. Mei Lin's demo profile includes a plain-text résumé and a sample CV PDF stored in `UPLOAD_DIR`. All demo accounts use the local demo-only password `DemoPassw0rd!`. See [README.md](README.md#demo-accounts) for account roles and profiles.
 
 Running `python scripts/seed.py` without `--reset` adds demo data only to an empty database and refuses to duplicate existing data.
 
@@ -96,6 +96,8 @@ On first start, `wsgi.py` creates the database and schema, seeds demo accounts i
 ```bash
 docker run --name keystone -p 8080:8080 -v keystone-data:/app/data keystone
 ```
+
+The volume persists the SQLite database and the CV PDFs under `/app/data/uploads`.
 
 With that named volume, reset and reseed the container’s database with `docker exec keystone python scripts/seed.py --reset`. Stop the persistent container with `docker stop keystone`; remove it with `docker rm keystone` when no longer needed.
 

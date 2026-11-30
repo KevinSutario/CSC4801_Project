@@ -2,9 +2,9 @@
 
 ## Product Scope
 
-Keystone is a browser-based recruiting and candidate-matching application for two roles: Candidate and Employer. Candidates manage their own profile, skills, and private plain-text résumé; view and apply to current jobs; track application status; and book an eligible interview slot. Employers manage a company profile and their job postings; review applicants for their own jobs; change application status; and create interview slots.
+Keystone is a browser-based recruiting and candidate-matching application for candidates and employers. Candidates manage their profile, skills, private plain-text résumé, and optional CV PDF. They can view and apply to current jobs, track applications, and book an eligible interview slot. Employers manage a company profile and job postings, review their applicants, change application status, and create interview slots.
 
-The product follows the requirements in [docs/BRIEF.md](docs/BRIEF.md). It does not include phone-specific screens, job search, email, file résumé upload or PDF extraction, or optional AI recommendations. Every existing job is current and listable; there is no job open/closed state (D18, D21).
+The product follows the requirements in [docs/BRIEF.md](docs/BRIEF.md). Phone-specific screens, job search, email, PDF text extraction, and AI recommendations are outside the implemented scope. Every existing job is current and listable (D18, D21).
 
 ## Architecture
 
@@ -18,6 +18,7 @@ The request flow is: browser request → Flask security hooks (load user, enforc
 
 - `users` stores unique case-insensitive email, password hash, role, display name, and creation time.
 - A candidate has one `candidate_profiles` row, zero or more `candidate_skills` linked to normalized `skills`, and at most one `resumes` row.
+- A candidate can also have one `resume_files` row. SQLite tracks the original filename, server-generated storage name, content type, size, and update time. The PDF is stored on disk under `UPLOAD_DIR`.
 - An employer has one `companies` row and may own many `jobs`; job requirements use `job_skills` linked to `skills`.
 - `applications` link a candidate to a job, store status and cover note, and have a unique `(job_id, candidate_id)` index to enforce one application per candidate per job.
 - Employers own `interview_slots`; `bookings` associate a slot with an application. Unique indexes on `slot_id` and `application_id` prevent double booking and multiple bookings for one application.
@@ -45,6 +46,9 @@ Keystone exposes server-rendered HTML routes rather than a JSON API. The registe
 | `candidates.profile` | GET, POST `/candidate/profile` | Candidate; own profile. |
 | `candidates.resume` | GET, POST `/candidate/resume` | Candidate; own résumé. |
 | `candidates.resume_view` | GET `/candidates/<int:candidate_id>/resume` | Signed-in; owner only. |
+| `candidates.resume_file` | POST `/candidate/resume/file` | Candidate; upload or replace own PDF; CSRF-protected. |
+| `candidates.resume_file_delete` | POST `/candidate/resume/file/delete` | Candidate; remove own PDF; CSRF-protected. |
+| `candidates.resume_file_view` | GET `/candidates/<int:candidate_id>/resume/file` | Signed-in; owner only. |
 | `employers.home` | GET `/employer/` | Employer. |
 | `employers.company` | GET, POST `/employer/company` | Employer; own company. |
 | `jobs.my_jobs` | GET `/employer/jobs` | Employer; own jobs. |
@@ -58,6 +62,7 @@ Keystone exposes server-rendered HTML routes rather than a JSON API. The registe
 | `applications.submit` | POST `/jobs/<int:job_id>/apply` | Candidate; CSRF-protected. |
 | `applications.mine` | GET `/candidate/applications` | Candidate; own applications. |
 | `applications.applicants` | GET `/employer/jobs/<int:job_id>/applicants` | Employer; owner of job. |
+| `applications.applicant_resume` | GET `/employer/applications/<int:application_id>/resume` | Employer; owner of the job tied to the application. |
 | `applications.confirm_status` | GET `/employer/applications/<int:application_id>/status` | Employer; owner of job. |
 | `applications.set_status` | POST `/employer/applications/<int:application_id>/status` | Employer; owner of job; CSRF-protected. |
 | `scheduling.slots` | GET, POST `/employer/slots` | Employer; own slots; POST is CSRF-protected. |
@@ -72,7 +77,7 @@ Route names and signatures follow [the frozen contracts](docs/plan/07-CONTRACTS.
 
 The application uses Jinja templates, shared layout and UI/form macros, and local CSS. Visitors see the landing page and account links. Candidates can visit their home, edit their profile, replace their private résumé, review all jobs in ranked recommendations, open job details, confirm an application, track applications, and view or confirm a booking. Employers can edit a company profile, create and manage jobs, review ranked applicants, confirm status changes, and manage interview slots.
 
-Consequential actions have a confirmation step where specified by the workflow. Every POST form includes the CSRF macro. Lists provide a next-step empty state; match scores show matched and missing skills. Jinja autoescaping is used for user-provided text. See [the UX flow plan](docs/plan/05-UX-FLOWS.md) and the frozen route and template contracts.
+The résumé page lets candidates upload, replace, open, or remove their CV PDF alongside their plain-text résumé. The Applicants page offers **View CV** for applicants with a PDF. Consequential actions have a confirmation step where specified by the workflow. Every POST form includes the CSRF macro. Lists provide a next-step empty state and match scores show matched and missing skills. Jinja autoescaping is used for user-provided text. See [the UX flow plan](docs/plan/05-UX-FLOWS.md) and the frozen route and template contracts.
 
 ## Matching Algorithm and Skill Storage
 
@@ -84,14 +89,14 @@ For candidate skill set `C` and required skill set `R`, the score is 100 if `R` 
 
 Employers create future availability with a start, end, and IANA time-zone name. The scheduling service validates local times, converts them to UTC ISO-8601 values, and requires a 30-minute duration. The entered zone is stored with the slot so its time basis is explicit. Candidates see available times in their profile time zone. Slots are owned by employers rather than jobs (D13).
 
-A candidate may book only when they own the application, its status is `interviewing`, it has no booking, the slot belongs to the employer for the job, and the slot is future and unbooked. `app/scheduling/booking.py:book_slot` checks these conditions and inserts within `BEGIN IMMEDIATE`. Unique database indexes on slot and application are the final guard against conflicting writes. A losing booking attempt rolls back and becomes `Conflict("Slot already booked")`, displayed with HTTP 409; a conflict audit event is written after rollback (D14). A status change away from interviewing does not remove an existing booking. Résumés remain raw text and owner-only (D10); job/application/status decisions follow D11 and D12; slot ownership and duration follow D13.
+A candidate may book only when they own the application, its status is `interviewing`, it has no booking, the slot belongs to the employer for the job, and the slot is future and unbooked. `app/scheduling/booking.py:book_slot` checks these conditions and inserts within `BEGIN IMMEDIATE`. Unique database indexes on slot and application are the final guard against conflicting writes. A losing booking attempt returns `Conflict("Slot already booked")` with HTTP 409, and the conflict audit event is written after rollback (D14). A status change away from interviewing preserves the existing booking.
 
 ## Security Controls
 
 - `@login_required`, `@role_required`, and service-level ownership checks protect server routes and objects.
 - Session cookies are HTTP-only and SameSite=Lax; the secure cookie flag can be enabled for HTTPS. Login clears the session and rotates CSRF state.
 - A `before_request` hook checks CSRF tokens on POST requests. User values in SQL are bound parameters.
-- Jinja autoescaping is retained; user text is not marked safe. The application does not accept résumé files or store their contents on disk.
+- Jinja escapes user text. PDF uploads are checked for extension, content type, PDF signature, and size. The disk path uses a server-generated filename within `UPLOAD_DIR`; the original filename is used for display and download.
 - Response headers include a content security policy, frame protection, content-type sniffing protection, and a same-origin referrer policy.
 - The login `next` target is checked to prevent external redirects. Errors are rendered through shared error pages without exception traces.
 - Audit records exclude passwords, tokens, and résumé contents. Demo records are fictional and `.env.example` contains placeholders.
@@ -104,7 +109,7 @@ Not implemented. No user data is sent to an LLM. The required matching score and
 
 ## Design Decisions and Limitations
 
-- D10: the résumé is raw text, one per candidate, and readable only by its owner; file upload is not used.
+- D10 and D23: direct résumé routes are owner-only. The optional employer CV view checks job ownership through the application before serving the candidate's PDF. The plain-text résumé remains private to the candidate.
 - D11: applications can move to any different one of the four allowed statuses; a candidate may apply once per job ever.
 - D12: deleting a job with an application returns conflict and changes nothing; an empty required-skills list is allowed.
 - D13: interview slots belong to employers, last exactly 30 minutes, and must be in the future.
