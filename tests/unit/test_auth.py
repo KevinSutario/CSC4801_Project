@@ -116,6 +116,20 @@ def test_fp_auth_2_salted_hash_and_password_verification(conn):
     assert "password_hash" not in user
 
 
+def test_failed_authentication_verifies_a_password_hash(conn, monkeypatch):
+    service.register(conn, "account@example.com", "Passw0rd!", "candidate", "Test User")
+    methods = []
+
+    def track_verification(password_hash, password):
+        methods.append(password_hash.split("$", 1)[0])
+        return check_password_hash(password_hash, password)
+
+    monkeypatch.setattr(service, "check_password_hash", track_verification)
+    assert service.authenticate(conn, "account@example.com", "wrong") is None
+    assert service.authenticate(conn, "absent@example.com", "wrong") is None
+    assert len(methods) == 2 and methods[0] == methods[1]
+
+
 def test_fp_auth_3_authorization_and_missing_object(
     client, conn, make_candidate, make_employer, make_company, make_job,
     make_application, login_as, csrf_post,

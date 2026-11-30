@@ -18,6 +18,7 @@ _ROLES = ("candidate", "employer")
 _EMAIL_MAX = 254
 _PW_MIN, _PW_MAX = 8, 128
 _NAME_MIN, _NAME_MAX = 1, 80
+_DUMMY_PASSWORD_HASH = generate_password_hash("unused-password")
 
 
 def _validate(email: str, password: str, role: str, display_name: str) -> tuple[str, str, dict]:
@@ -82,7 +83,9 @@ def authenticate(conn: sqlite3.Connection, email: str, password: str) -> dict | 
         "SELECT id, email, password_hash, role, display_name FROM users WHERE email = ?",
         (clean_email,),
     ).fetchone()
-    if row is None or not check_password_hash(row["password_hash"], password or ""):
+    password_hash = row["password_hash"] if row is not None else _DUMMY_PASSWORD_HASH
+    password_matches = check_password_hash(password_hash, password or "")
+    if row is None or not password_matches:
         return None
     user = dict(row)
     user.pop("password_hash", None)
