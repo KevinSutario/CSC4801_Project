@@ -39,6 +39,7 @@ class Config:
 def get_db() -> Conn            # one per request on flask.g; isolation_level=None; foreign_keys ON
 def close_db(e: BaseException | None = None) -> None
 def init_db() -> None            # runs schema.sql on the configured database
+def upgrade_existing_schema() -> None  # adds missing supported tables and interview notes
 def transaction(conn: Conn, immediate: bool = False) -> ContextManager[Conn]
     # BEGIN (or BEGIN IMMEDIATE); COMMIT on success; ROLLBACK and re-raise on error
 def now_iso() -> str             # UTC now as "YYYY-MM-DDTHH:MM:SSZ"
@@ -179,8 +180,7 @@ RESUME_MAX_CHARS: int = 20000     # DEFAULT (not in brief)
 ```
 `app/candidates/routes_resume.py`: `candidates.resume` GET, POST `/candidate/resume` (candidate only:
 shows the current text in a textarea, POST replaces it); `candidates.resume_view` GET
-`/candidates/<int:candidate_id>/resume` (`@login_required`, any role: the owner sees their text,
-anyone else gets 403 through `get_resume_for_viewer`)
+`/candidates/<int:candidate_id>/resume` (candidate only, owner-only via `get_resume_for_viewer`)
 
 CV file (T23, additive — the text resume above is unchanged; D23). One PDF per candidate, stored on
 disk under `UPLOAD_DIR`, metadata in `resume_files` (see 03-DATA-MODEL.md). Audit reuses the existing
@@ -205,7 +205,7 @@ RESUME_FILE_MAX_MB: int   # = Config.MAX_UPLOAD_MB (2); PDF only
 `app/candidates/routes_resume.py` (T23): `candidates.resume_file` POST `/candidate/resume/file`
 (upload, candidate only); `candidates.resume_file_delete` POST `/candidate/resume/file/delete`
 (candidate only); `candidates.resume_file_view` GET `/candidates/<int:candidate_id>/resume/file`
-(`@login_required`, owner-only via `get_resume_file_for_viewer`, 403 otherwise, 404 owner-with-no-file)
+(candidate only, owner-only via `get_resume_file_for_viewer`, 404 when the owner has no file)
 
 ### employers (T09)
 `app/employers/service.py`
