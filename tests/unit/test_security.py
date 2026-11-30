@@ -32,6 +32,14 @@ def test_post_with_wrong_csrf_token_is_403(client):
     assert resp.status_code == 403
 
 
+def test_csrf_rejects_non_ascii_token(client):
+    with client.session_transaction() as sess:
+        sess["csrf"] = "known-token"
+
+    response = client.post("/auth/login", data={"csrf_token": "malformé"})
+    assert response.status_code == 403
+
+
 def test_security_headers_present_on_404(client):
     resp = client.get("/does-not-exist")
     assert resp.status_code == 404

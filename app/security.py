@@ -165,7 +165,10 @@ def csrf_protect() -> None:
     if request.method in _CSRF_METHODS:
         sent = request.form.get("csrf_token") or ""
         expected = session.get("csrf") or ""
-        if not expected or not hmac.compare_digest(sent, expected):
+        if (
+            not isinstance(expected, str) or not expected or not expected.isascii()
+            or not sent.isascii() or not hmac.compare_digest(sent, expected)
+        ):
             abort(403)
 
 
