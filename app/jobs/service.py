@@ -144,10 +144,10 @@ def count_dependants(conn: sqlite3.Connection, job_id: int) -> int:
 
 def delete_job(conn: sqlite3.Connection, employer_id: int, job_id: int) -> None:
     """Delete the employer's own job. Conflict (409) if it has any application."""
-    get_owned_job(conn, employer_id, job_id)
-    if count_dependants(conn, job_id) > 0:
-        raise Conflict("This job has applications and cannot be deleted.")
-    with transaction(conn):
+    with transaction(conn, immediate=True):
+        get_owned_job(conn, employer_id, job_id)
+        if count_dependants(conn, job_id) > 0:
+            raise Conflict("This job has applications and cannot be deleted.")
         conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
         audit.log_event(conn, employer_id, "job.delete", "job", job_id)
 

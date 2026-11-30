@@ -10,18 +10,18 @@ from app.jobs.service import get_job
 
 def apply(conn: sqlite3.Connection, candidate_id: int, job_id: int, cover_note: str) -> int:
     """Apply once to an existing job, returning the new application id."""
-    get_job(conn, job_id)
     cover_note = cover_note.strip()
-    if len(cover_note) > 2000:
-        raise ValidationError({"cover_note": "Cover note must be 2000 characters or fewer."})
-    existing = conn.execute(
-        "SELECT id FROM applications WHERE job_id = ? AND candidate_id = ?",
-        (job_id, candidate_id),
-    ).fetchone()
-    if existing:
-        raise Conflict("You have already applied to this job.")
     try:
         with transaction(conn, immediate=True):
+            get_job(conn, job_id)
+            if len(cover_note) > 2000:
+                raise ValidationError({"cover_note": "Cover note must be 2000 characters or fewer."})
+            existing = conn.execute(
+                "SELECT id FROM applications WHERE job_id = ? AND candidate_id = ?",
+                (job_id, candidate_id),
+            ).fetchone()
+            if existing:
+                raise Conflict("You have already applied to this job.")
             cursor = conn.execute(
                 "INSERT INTO applications"
                 " (job_id, candidate_id, status, cover_note, created_at, updated_at)"

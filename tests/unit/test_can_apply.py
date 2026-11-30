@@ -5,6 +5,7 @@ import pytest
 from app.applications import service
 from app.db import now_iso, transaction
 from app.errors import Conflict, Forbidden, NotFound, ValidationError
+from app.jobs import service as job_service
 
 
 def test_fp_can_3_pending_duplicate_and_application_owner(
@@ -53,6 +54,38 @@ def test_fp_can_3_pending_duplicate_and_application_owner(
     assert listed[0]["id"] == application_id
     assert listed[0]["job_title"] == "Analyst"
     assert listed[0]["company_name"] == "Harbourline Logistics"
+
+
+@pytest.mark.parametrize("first", ["application", "deletion"])
+def test_application_and_job_deletion_have_one_winner(
+    conn, make_candidate, make_employer, make_job, monkeypatch, first
+):
+    candidate = make_candidate()
+    employer = make_employer()
+    job = make_job(employer)
+    if first == "application":
+        transaction = job_service.transaction
+
+        def before_delete(connection, immediate=False):
+            service.apply(connection, candidate, job, "")
+            return transaction(connection, immediate=immediate)
+
+        monkeypatch.setattr(job_service, "transaction", before_delete)
+        with pytest.raises(Conflict):
+            job_service.delete_job(conn, employer, job)
+        assert conn.execute("SELECT COUNT(*) FROM applications WHERE job_id = ?", (job,)).fetchone()[0] == 1
+        assert job_service.get_job(conn, job)["id"] == job
+    else:
+        transaction = service.transaction
+
+        def before_apply(connection, immediate=False):
+            job_service.delete_job(connection, employer, job)
+            return transaction(connection, immediate=immediate)
+
+        monkeypatch.setattr(service, "transaction", before_apply)
+        with pytest.raises(NotFound):
+            service.apply(conn, candidate, job, "")
+        assert conn.execute("SELECT COUNT(*) FROM applications WHERE job_id = ?", (job,)).fetchone()[0] == 0
 
 
 def test_apply_routes_confirm_submit_and_missing_job(
