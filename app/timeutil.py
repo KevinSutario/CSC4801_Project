@@ -36,9 +36,8 @@ def local_to_utc(date_str: str, time_str: str, tz_name: str) -> str:
     """Convert a local date ("YYYY-MM-DD") and time ("HH:MM") in tz_name to a
     UTC ISO string ("YYYY-MM-DDTHH:MM:SSZ").
 
-    ValueError for a bad date/time format, an unknown zone, or a local time that
-    does not exist (DST gap): the converted time is converted back and compared
-    with the input.
+    ValueError for a bad date/time or zone, a UTC result outside the datetime
+    range, or a local time that does not exist because of a DST gap.
     """
     validate_tz(tz_name)
     try:
@@ -47,11 +46,15 @@ def local_to_utc(date_str: str, time_str: str, tz_name: str) -> str:
         raise ValueError(f"Invalid date or time: {date_str} {time_str}") from exc
     zone = ZoneInfo(tz_name)
     local = naive.replace(tzinfo=zone)
-    utc = local.astimezone(timezone.utc)
-    if utc.astimezone(zone).replace(tzinfo=None) != naive:
+    try:
+        utc = local.astimezone(timezone.utc)
+        round_trip = utc.astimezone(zone).replace(tzinfo=None)
+    except OverflowError as exc:
+        raise ValueError("The local time is outside the supported UTC range") from exc
+    if round_trip != naive:
         # The wall clock never shows this time (spring-forward gap).
         raise ValueError(f"{date_str} {time_str} does not exist in {tz_name}")
-    return utc.strftime(_UTC_ISO)
+    return utc.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def utc_to_local(utc_iso: str, tz_name: str) -> datetime:
@@ -62,6 +65,20 @@ def utc_to_local(utc_iso: str, tz_name: str) -> datetime:
 def format_local(utc_iso: str, tz_name: str) -> str:
     """One time point as "Mon 30 Nov 2026, 10:00 (Asia/Hong_Kong)"."""
     return utc_to_local(utc_iso, tz_name).strftime("%a %d %b %Y, %H:%M") + f" ({tz_name})"
+
+
+def format_slot_range(starts_at: str, ends_at: str, tz_name: str) -> str:
+    """Show a slot in the requested zone, or in UTC if its local time overflows."""
+    try:
+        start = utc_to_local(starts_at, tz_name)
+        end = utc_to_local(ends_at, tz_name)
+    except OverflowError:
+        start = parse_iso(starts_at)
+        end = parse_iso(ends_at)
+        tz_name = "UTC"
+    full_format = "%a %d %b %Y, %H:%M"
+    end_format = "%H:%M" if start.date() == end.date() else full_format
+    return f"{start:{full_format}} – {end:{end_format}} ({tz_name})"
 
 
 def parse_iso(utc_iso: str) -> datetime:

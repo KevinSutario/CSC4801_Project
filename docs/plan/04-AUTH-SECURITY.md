@@ -13,13 +13,13 @@ marks. This file is the spec, and it doubles as the checklist every reviewer use
 | Email | stripped and lower-cased; basic format check; unique (case-insensitive) |
 | Sign-up errors | field messages, HTTP 400, form refilled except password |
 | Duplicate email | same generic message as other errors where the brief allows, to limit account probing |
-| Session | Flask signed cookie. Holds only `user_id`, `role`, `csrf`. |
-| Sign in | `session.clear()` first (stops session fixation), then set values and a new CSRF token |
-| Sign out | POST only, with CSRF. `session.clear()`. |
+| Session | Flask signed cookie with user ID, role, CSRF token, and a random login token. SQLite holds the login token's digest and expiry. |
+| Sign in | Clear the previous cookie session, issue a new login token, and rotate the CSRF token. |
+| Sign out | POST with CSRF. Revoke the current login token and clear the cookie session. |
 | Cookie flags | `SESSION_COOKIE_HTTPONLY=True`, `SESSION_COOKIE_SAMESITE="Lax"`, `SESSION_COOKIE_SECURE` on when served over HTTPS |
-| Session lifetime | from the brief; default `PERMANENT_SESSION_LIFETIME` 8 hours |
+| Session lifetime | `PERMANENT_SESSION_LIFETIME` defaults to 8 hours from sign-in. |
 | Brute force | per email and per IP: 5 failed logins in 10 minutes blocks the next try for 10 minutes (in-memory dict, fine for one process). Message does not say whether the email exists. |
-| Current user | `security.load_user` runs before every request: reads `session["user_id"]`, loads the row, puts it on `g.user`. A deleted user means the session is cleared. |
+| Current user | `security.load_user` runs before every request. A live login-token digest tied to an existing user provides `g.user`. Expired, revoked, and legacy sessions are cleared. |
 
 ## Authorization
 
@@ -39,10 +39,10 @@ marks. This file is the spec, and it doubles as the checklist every reviewer use
 
 | Threat | Control |
 |---|---|
-| CSRF | Every POST form has `<input type="hidden" name="csrf_token">` from the `csrf_field()` macro. `before_request` rejects a POST with a missing or wrong token (403), compared with `hmac.compare_digest`. No exceptions, logout included. |
+| CSRF | Every POST form includes the token from `csrf_field()`. An unauthenticated write to a protected route returns 401. Public forms and authenticated writes return 403 for missing or invalid tokens. Valid-format tokens are compared with `hmac.compare_digest`. |
 | SQL injection | Only `?` placeholders. No f-strings or `%` or `+` in SQL. Column and sort names, if dynamic, come from a fixed allowlist dict. |
 | XSS | Jinja autoescape stays on. Never use `|safe` or `Markup()` on user data. No inline event handlers. |
-| Open redirect | `next` parameter is accepted only if it starts with `/` and not `//`. |
+| Open redirect | `next` must begin with a single slash and contain neither backslashes nor ASCII control characters. |
 | Clickjacking | `X-Frame-Options: DENY` and CSP `frame-ancestors 'none'` |
 | Content sniffing | `X-Content-Type-Options: nosniff` on every response |
 | CSP | `default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` |
@@ -50,18 +50,19 @@ marks. This file is the spec, and it doubles as the checklist every reviewer use
 | Debug leaks | `debug` off in Docker. Error handlers render plain pages for 400, 403, 404, 413, 500 without tracebacks. |
 | Secrets | `SECRET_KEY` from env only. Never committed. `.env` stays gitignored. |
 | Mass assignment | Services take named fields only. Never `**request.form`. `role` is never editable after sign-up. |
-| Integer ids | Route converters `<int:job_id>`, so non-numbers give 404. |
+| Integer ids | Route converters such as `<int:job_id>` return 404 for values outside SQLite's integer range. |
 
 ## Resumes
 
-- A resume is raw text, one per candidate, private to its owner (FP-CAN-1). No file is ever
-  uploaded or stored on disk.
-- Only the owner may read it; any other candidate or employer gets 403 through
-  `get_resume_for_viewer`. Rendered escaped by Jinja autoescape (FP-SEC-3).
+- Each candidate can save one plain-text résumé and one optional CV PDF. PDFs are stored under
+  `UPLOAD_DIR` with server-generated filenames.
+- Both direct routes require the candidate role and ownership. Jinja escapes the résumé text.
+- Employers can read an applicant's PDF through the separate route that checks ownership of the job
+  tied to the application.
 
 ## Data privacy
 
-- A resume is private to its owner only. No employer or other candidate may read it.
+- Only the owning candidate can read the plain-text résumé or use the direct PDF route.
 - Employers see applicants only for their own jobs.
 - The audit log never stores passwords, tokens or file contents.
 - Demo data uses fake people and companies only.
@@ -75,7 +76,7 @@ marks. This file is the spec, and it doubles as the checklist every reviewer use
    Try an id that belongs to another user.
 5. All SQL uses `?` placeholders. Search the diff for `f"`, `.format(`, `%` and `+` near `execute`.
 6. No `|safe`, `Markup(` or `autoescape false` on anything a user typed.
-7. No file is ever written from user input. Resumes are raw text, owner-only, rendered escaped.
+7. CV uploads validate format and size. Disk paths come from generated names inside `UPLOAD_DIR`.
 8. Redirects use `url_for`, or a `next` value that passes the safe-redirect check.
 9. No secret, password, token or traceback appears in logs, flash messages, audit detail or HTML.
 10. Error responses use the error templates, with the right status code.

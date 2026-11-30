@@ -74,6 +74,7 @@ def resume_file_delete():
 
 @bp.get("/candidates/<int:candidate_id>/resume/file")
 @login_required
+@role_required("candidate")
 def resume_file_view(candidate_id: int):
     resume_file = resume_service.get_resume_file_for_viewer(
         get_db(), g.user["id"], candidate_id
@@ -88,6 +89,7 @@ def resume_file_view(candidate_id: int):
 
 @bp.get("/candidates/<int:candidate_id>/resume")
 @login_required
+@role_required("candidate")
 def resume_view(candidate_id: int):
     resume = resume_service.get_resume_for_viewer(
         get_db(), g.user["id"], candidate_id

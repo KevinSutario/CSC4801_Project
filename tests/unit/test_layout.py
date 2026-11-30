@@ -12,15 +12,14 @@ def test_landing_page_has_account_links_and_no_inline_code(client):
     assert "<script" not in body.lower()
 
 
-def test_candidate_visiting_landing_page_is_redirected(client, conn):
+def test_candidate_visiting_landing_page_is_redirected(client, conn, login_as):
     with transaction(conn):
         cursor = conn.execute(
             "INSERT INTO users (email, password_hash, role, display_name, created_at)"
             " VALUES (?, ?, ?, ?, ?)",
             ("candidate@example.com", "x", "candidate", "Candidate", "2030-01-01T00:00:00Z"),
         )
-    with client.session_transaction() as session:
-        session["user_id"] = cursor.lastrowid
+    login_as(client, cursor.lastrowid, "candidate")
     response = client.get("/")
     assert response.status_code == 302
     assert response.headers["Location"] == "/candidate/"

@@ -5,7 +5,7 @@
 {% block content %}
   <header class="page-header">
     <h1>{% if read_only|default(false) %}Resume{% else %}Your resume{% endif %}</h1>
-    <p>Only you can read your resume.</p>
+    <p>Only you can read your plain-text résumé.</p>
   </header>
   {% if read_only|default(false) %}
     <div class="card"><pre>{{ body }}</pre></div>
@@ -18,6 +18,7 @@
     </form>
     <section class="card" aria-labelledby="resume-file-heading">
       <h2 id="resume-file-heading">CV file (PDF, optional)</h2>
+      <p>Employers can view this PDF for jobs you have applied to.</p>
       {% if resume_file %}
         <p>Current file: {{ resume_file.original_name }}</p>
         <p><a href="/candidates/{{ current_user.id }}/resume/file">Download your CV</a></p>

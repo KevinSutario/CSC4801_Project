@@ -8,10 +8,12 @@ from app.skills import parse_skill_list
 
 EXPECTED_TABLES = {
     "users",
+    "auth_sessions",
     "candidate_profiles",
     "skills",
     "candidate_skills",
     "resumes",
+    "resume_files",
     "companies",
     "jobs",
     "job_skills",
@@ -56,6 +58,47 @@ def test_interview_note_upgrade_preserves_bookings(
     assert conn.execute(
         "SELECT interview_note FROM interview_slots WHERE id = ?", (slot,)
     ).fetchone()[0] == "Room 301"
+
+
+def test_auth_sessions_upgrade_preserves_existing_users(app, conn, make_candidate):
+    candidate = make_candidate()
+    conn.execute("DROP TABLE IF EXISTS auth_sessions")
+    config = {key: app.config[key] for key in ("TESTING", "SECRET_KEY", "DATABASE", "UPLOAD_DIR")}
+
+    create_app(config)
+    create_app(config)
+
+    assert conn.execute("SELECT COUNT(*) FROM auth_sessions").fetchone()[0] == 0
+    user = conn.execute("SELECT id FROM users WHERE id = ?", (candidate,)).fetchone()
+    assert user["id"] == candidate
+
+
+def test_phase_five_upgrade_preserves_data_and_enables_cv_pages(
+    app, conn, make_candidate, make_employer, make_job, make_application, login_as
+):
+    candidate = make_candidate()
+    employer = make_employer()
+    job = make_job(employer)
+    make_application(candidate, job)
+    conn.execute(
+        "INSERT INTO resumes (owner_id, body, updated_at) VALUES (?, ?, ?)",
+        (candidate, "Existing resume", now_iso()),
+    )
+    conn.execute("DROP TABLE auth_sessions")
+    conn.execute("DROP TABLE resume_files")
+    conn.execute("ALTER TABLE interview_slots DROP COLUMN interview_note")
+    config = {key: app.config[key] for key in ("TESTING", "SECRET_KEY", "DATABASE", "UPLOAD_DIR")}
+
+    upgraded = create_app(config)
+    client = upgraded.test_client()
+    login_as(client, candidate, "candidate")
+    response = client.get("/candidate/resume")
+    assert response.status_code == 200
+    assert b"Existing resume" in response.data
+    assert conn.execute("SELECT COUNT(*) FROM resume_files").fetchone()[0] == 0
+    login_as(client, employer, "employer")
+    assert client.get(f"/employer/jobs/{job}/applicants").status_code == 200
+    assert upgraded.test_cli_runner().invoke(args=["init-db"]).exit_code == 0
 
 
 def test_foreign_keys_on(conn):
