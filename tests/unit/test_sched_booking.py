@@ -20,6 +20,7 @@ import pytest
 from app.db import now_iso
 from app.errors import Conflict, Forbidden, NotFound
 from app.scheduling import booking as service
+from app.scheduling import slots
 
 
 def _count_bookings(conn) -> int:
@@ -291,6 +292,36 @@ def test_fp_sched_3_conflict_from_second_connection(app, world):
         assert conn.execute(
             "SELECT COUNT(*) AS n FROM bookings WHERE application_id = ?", (w["app_b"],)
         ).fetchone()["n"] == 0
+
+
+@pytest.mark.parametrize("first", ["booking", "deletion"])
+def test_booking_and_slot_deletion_have_one_winner(conn, world, monkeypatch, first):
+    w = world
+    args = (conn, w["cand_a"], w["app_a"], w["slot_a"])
+    delete_args = (conn, w["emp_a"], w["slot_a"])
+    if first == "booking":
+        transaction = slots.transaction
+
+        def before_delete(connection, immediate=False):
+            service.book_slot(*args)
+            return transaction(connection, immediate=immediate)
+
+        monkeypatch.setattr(slots, "transaction", before_delete)
+        with pytest.raises(Conflict):
+            slots.delete_slot(*delete_args)
+        assert _count_bookings(conn) == 1
+    else:
+        transaction = service.transaction
+
+        def before_booking(connection, immediate=False):
+            if immediate:
+                slots.delete_slot(*delete_args)
+            return transaction(connection, immediate=immediate)
+
+        monkeypatch.setattr(service, "transaction", before_booking)
+        with pytest.raises(NotFound):
+            service.book_slot(*args)
+        assert _count_bookings(conn) == 0
 
 
 @pytest.mark.parametrize("contended_slot", ["same_slot", "other_slot"])
