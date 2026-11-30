@@ -163,6 +163,22 @@ def test_invalid_timezone_keeps_existing_slot_visible(
     assert _count_slots(conn) == 1
 
 
+@pytest.mark.parametrize(("date", "start", "end", "zone"), [
+    ("0001-01-01", "00:00", "00:30", "Asia/Hong_Kong"),
+    ("9999-12-31", "23:00", "23:30", "America/New_York"),
+])
+def test_slot_conversion_bounds_return_validation_error(
+    client, conn, make_employer, login_as, csrf_post, date, start, end, zone
+):
+    login_as(client, make_employer(), "employer")
+    response = csrf_post(client, "/employer/slots", {
+        "date": date, "start": start, "end": end, "timezone": zone,
+    })
+    assert response.status_code == 400
+    assert b'id="start-error"' in response.data
+    assert _count_slots(conn) == 0
+
+
 def test_employer_post_valid_slot_creates_and_stores_utc(client, conn, make_employer,
                                                          login_as, csrf_post):
     """The success path: a real employer POST creates the slot (302 back to the
