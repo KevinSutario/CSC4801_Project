@@ -6,9 +6,8 @@ fresh clone with no extra steps.
 ## Runtime
 
 - `wsgi.py` creates the app and serves it with waitress on `0.0.0.0:$PORT` (default 8080).
-- On start: create `instance/`, run `init_db()` if the database file does not exist, then seed demo
-  data if the database is new (so auditors can sign in at once). Resumes are raw text, so there is no
-  uploads folder to seed.
+- On start, create `instance/` and the uploads directory. Initialize a missing database and seed
+  it if it has no users, including Mei Lin's demo CV PDF.
 - `debug` is never on in Docker.
 
 ## Dockerfile (T20 fills in the template's TODOs)
@@ -19,12 +18,14 @@ fresh clone with no extra steps.
 - `EXPOSE 8080`
 - `CMD ["python", "wsgi.py"]`
 - `tzdata` is pinned in `requirements.lock`, so time zones work in the slim image and on Windows.
+- The image includes Git and the Python tools needed to run the test gate.
 
 Commands (also in INSTALL.md):
 ```
 docker build -t keystone .
 docker run --rm -p 8080:8080 keystone
 # then open http://localhost:8080
+docker run --rm keystone python scripts/check.py --release
 ```
 
 ## Demo data (T19)
@@ -34,7 +35,7 @@ minimum below (quoting FP-DOC-3; T19 may add more jobs after these):
 
 | Account | Password | Role | Notes |
 |---|---|---|---|
-| `meilin@demo.keystone` | one demo password (INSTALL.md) | candidate | skills Python, SQL; a raw-text resume |
+| `meilin@demo.keystone` | one demo password (INSTALL.md) | candidate | Python, SQL, a text résumé, and a sample CV PDF |
 | `arjun@demo.keystone` | same demo password | candidate | skills Python |
 | `sofia@demo.keystone` | same demo password | candidate | skills Rust |
 | `daniel@demo.keystone` | same demo password | employer | Harbourline Logistics |

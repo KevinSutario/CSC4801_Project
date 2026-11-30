@@ -54,14 +54,15 @@ marks. This file is the spec, and it doubles as the checklist every reviewer use
 
 ## Resumes
 
-- A resume is raw text, one per candidate, private to its owner (FP-CAN-1). No file is ever
-  uploaded or stored on disk.
-- Only the owner may read it; any other candidate or employer gets 403 through
-  `get_resume_for_viewer`. Rendered escaped by Jinja autoescape (FP-SEC-3).
+- Each candidate can save one plain-text résumé and one optional CV PDF. PDFs are stored under
+  `UPLOAD_DIR` with server-generated filenames.
+- Both direct routes require the candidate role and ownership. Jinja escapes the résumé text.
+- Employers can read an applicant's PDF through the separate route that checks ownership of the job
+  tied to the application.
 
 ## Data privacy
 
-- A resume is private to its owner only. No employer or other candidate may read it.
+- Only the owning candidate can read the plain-text résumé or use the direct PDF route.
 - Employers see applicants only for their own jobs.
 - The audit log never stores passwords, tokens or file contents.
 - Demo data uses fake people and companies only.
@@ -75,7 +76,7 @@ marks. This file is the spec, and it doubles as the checklist every reviewer use
    Try an id that belongs to another user.
 5. All SQL uses `?` placeholders. Search the diff for `f"`, `.format(`, `%` and `+` near `execute`.
 6. No `|safe`, `Markup(` or `autoescape false` on anything a user typed.
-7. No file is ever written from user input. Resumes are raw text, owner-only, rendered escaped.
+7. CV uploads validate format and size. Disk paths come from generated names inside `UPLOAD_DIR`.
 8. Redirects use `url_for`, or a `next` value that passes the safe-redirect check.
 9. No secret, password, token or traceback appears in logs, flash messages, audit detail or HTML.
 10. Error responses use the error templates, with the right status code.

@@ -329,14 +329,10 @@ def test_fp_sched_3_overlap_same_application_is_forbidden(app, monkeypatch, worl
                                                           contended_slot):
     """Regression (T17): a second overlapping request for the SAME application.
 
-    The race: the eligibility checks read the application before BEGIN
-    IMMEDIATE, so both requests see "no booking yet"; the other request commits
-    its booking (on slot_a) after that read but before this one enters the
-    transaction. Simulated by committing the other request's booking on a
-    second connection right before the real BEGIN IMMEDIATE runs, inside a
-    wrapper around booking.transaction. Whether this request aims at the same
-    slot the other request took, or a different one, the result must be
-    Forbidden (D14), never a 409 conflict, and never a booking.conflict audit.
+    A second connection commits its booking right before the first connection's
+    BEGIN IMMEDIATE. The waiting request must detect the application booking
+    and return Forbidden (D14), with no booking.conflict audit, whether it
+    targets the same or a different slot.
     """
     w = world
     aimed_slot = w["slot_a"] if contended_slot == "same_slot" else w["slot_c"]
@@ -344,11 +340,7 @@ def test_fp_sched_3_overlap_same_application_is_forbidden(app, monkeypatch, worl
     real_transaction = service.transaction
 
     def racing_transaction(conn, immediate=False):
-        # Runs when book_slot calls transaction(..., immediate=True): the
-        # eligibility checks have already passed on a stale snapshot; the
-        # other request commits here, just before BEGIN IMMEDIATE. Only that
-        # call is intercepted; later transactions (e.g. a conflict audit)
-        # pass through untouched.
+        # The other request commits before the booking transaction begins.
         if immediate:
             other = sqlite3.connect(app.config["DATABASE"], isolation_level=None)
             try:

@@ -139,7 +139,7 @@ def test_detail_route_any_signed_in_user_and_404(client, conn, make_employer, ma
     assert client.get("/jobs/999999").status_code == 404
 
 
-@pytest.mark.parametrize("job_id", [str(2**63), "9" * 4500])
+@pytest.mark.parametrize("job_id", [str(2**63), "9" * 4500], ids=["sqlite-overflow", "long-id"])
 def test_unrepresentable_job_ids_are_not_found(client, make_candidate, login_as, job_id):
     login_as(client, make_candidate(), "candidate")
 
