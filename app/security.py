@@ -180,11 +180,11 @@ def add_security_headers(response):
 
 
 def is_safe_next(target: str | None) -> bool:
-    """True only for a local path: starts with a single '/', no backslash, no scheme."""
+    """True for a local path without backslashes or ASCII control characters."""
     if not target or not isinstance(target, str):
         return False
     if not target.startswith("/") or target.startswith("//"):
         return False
     if "\\" in target:
         return False
-    return True
+    return all(ord(character) >= 32 and ord(character) != 127 for character in target)

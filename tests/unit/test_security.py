@@ -68,6 +68,11 @@ def test_is_safe_next(target, expected):
     assert security.is_safe_next(target) is expected
 
 
+@pytest.mark.parametrize("character", ["\x00", "\t", "\r", "\n", "\x7f"])
+def test_safe_next_rejects_control_characters(character):
+    assert not security.is_safe_next(f"/candidate/{character}")
+
+
 def test_rate_limit_blocks_after_five_failures(app):
     key = security.login_key("Cand@Example.com ", "1.2.3.4")
     with app.app_context():
