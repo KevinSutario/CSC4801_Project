@@ -16,10 +16,7 @@
   {% if application.booking %}
     {% call card("Booked interview") %}
       <p class="job-meta">
-        {{ utc_to_local(application.booking.starts_at, zone).strftime("%a %d %b %Y, %H:%M") }}
-        –
-        {{ utc_to_local(application.booking.ends_at, zone).strftime("%H:%M") }}
-        ({{ zone }})
+        {{ format_slot_range(application.booking.starts_at, application.booking.ends_at, zone) }}
       </p>
       {{ show_interview_note(application.booking.interview_note) }}
     {% endcall %}
@@ -31,10 +28,7 @@
         {% for slot in slots %}
           <div class="job-row">
             <p class="job-meta">
-              {{ utc_to_local(slot.starts_at, zone).strftime("%a %d %b %Y, %H:%M") }}
-              –
-              {{ utc_to_local(slot.ends_at, zone).strftime("%H:%M") }}
-              ({{ zone }})
+              {{ format_slot_range(slot.starts_at, slot.ends_at, zone) }}
             </p>
             <p class="job-actions">
               <a class="btn btn-primary"

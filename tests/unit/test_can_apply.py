@@ -5,6 +5,7 @@ import pytest
 from app.applications import service
 from app.db import now_iso, transaction
 from app.errors import Conflict, Forbidden, NotFound, ValidationError
+from app.jobs import service as job_service
 
 
 def test_fp_can_3_pending_duplicate_and_application_owner(
@@ -55,6 +56,44 @@ def test_fp_can_3_pending_duplicate_and_application_owner(
     assert listed[0]["company_name"] == "Harbourline Logistics"
 
 
+@pytest.mark.parametrize("first", ["application", "deletion"])
+def test_application_and_job_deletion_have_one_winner(
+    conn, make_candidate, make_employer, make_job, monkeypatch, first
+):
+    candidate = make_candidate()
+    employer = make_employer()
+    job = make_job(employer)
+    if first == "application":
+        transaction = job_service.transaction
+
+        def before_delete(connection, immediate=False):
+            service.apply(connection, candidate, job, "")
+            return transaction(connection, immediate=immediate)
+
+        monkeypatch.setattr(job_service, "transaction", before_delete)
+        with pytest.raises(Conflict):
+            job_service.delete_job(conn, employer, job)
+        applications = conn.execute(
+            "SELECT COUNT(*) FROM applications WHERE job_id = ?", (job,)
+        ).fetchone()[0]
+        assert applications == 1
+        assert job_service.get_job(conn, job)["id"] == job
+    else:
+        transaction = service.transaction
+
+        def before_apply(connection, immediate=False):
+            job_service.delete_job(connection, employer, job)
+            return transaction(connection, immediate=immediate)
+
+        monkeypatch.setattr(service, "transaction", before_apply)
+        with pytest.raises(NotFound):
+            service.apply(conn, candidate, job, "")
+        applications = conn.execute(
+            "SELECT COUNT(*) FROM applications WHERE job_id = ?", (job,)
+        ).fetchone()[0]
+        assert applications == 0
+
+
 def test_apply_routes_confirm_submit_and_missing_job(
     client, make_candidate, make_employer, make_job, login_as, csrf_post
 ):
@@ -68,7 +107,8 @@ def test_apply_routes_confirm_submit_and_missing_job(
     assert response.status_code == 200
     assert "Harbourline Logistics" in body
     assert "your name, your skills, your cover note" in body
-    assert "Not shared: your resume, your email address, your other applications" in body
+    assert "Your plain-text résumé, email address, and other applications stay private." in body
+    assert "The employer can view your uploaded CV PDF if you have one." in body
     assert "<textarea" in body
 
     response = csrf_post(client, f"/jobs/{job_id}/apply", {"cover_note": "I am interested."})
