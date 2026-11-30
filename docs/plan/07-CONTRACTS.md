@@ -312,6 +312,7 @@ def validate_tz(name: str) -> str                   # ValueError if not an IANA 
 def local_to_utc(date_str: str, time_str: str, tz_name: str) -> str   # "YYYY-MM-DD","HH:MM" -> UTC iso
 def utc_to_local(utc_iso: str, tz_name: str) -> datetime
 def format_local(utc_iso: str, tz_name: str) -> str  # "Mon 30 Nov 2026, 10:00 (Asia/Hong_Kong)"
+def format_slot_range(starts_at: str, ends_at: str, tz_name: str) -> str  # UTC fallback on overflow
 def parse_iso(utc_iso: str) -> datetime              # aware UTC
 COMMON_TIMEZONES: tuple[str, ...]                    # for the select box
 ```

@@ -181,6 +181,8 @@ users 1 ─ * audit_log
   their IDs and times. An empty note is the default.
 - Startup adds `auth_sessions` to initialized databases. Tokens are issued at sign-in and stored
   as digests, with an index for clearing expired rows.
+- Startup adds an empty `resume_files` table to pre-CV databases. Existing plain-text résumés stay
+  in `resumes`.
 
 ## Audit actions (fixed list)
 

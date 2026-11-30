@@ -107,7 +107,8 @@ def test_apply_routes_confirm_submit_and_missing_job(
     assert response.status_code == 200
     assert "Harbourline Logistics" in body
     assert "your name, your skills, your cover note" in body
-    assert "Not shared: your resume, your email address, your other applications" in body
+    assert "Your plain-text résumé, email address, and other applications stay private." in body
+    assert "The employer can view your uploaded CV PDF if you have one." in body
     assert "<textarea" in body
 
     response = csrf_post(client, f"/jobs/{job_id}/apply", {"cover_note": "I am interested."})

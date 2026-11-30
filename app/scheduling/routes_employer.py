@@ -82,7 +82,7 @@ def slots():
                                    form=values, slot_list=listed,
                                    zones=zone_options(),
                                    display_zone=display_zone,
-                                   utc_to_local=timeutil.utc_to_local), 400
+                                   format_slot_range=timeutil.format_slot_range), 400
         flash("Slot added", "success")
         return redirect("/employer/slots")
     listed = slots_service.list_slots_for_employer(conn, g.user["id"])
@@ -91,7 +91,7 @@ def slots():
                            form={"date": "", "start": "", "end": "", "timezone": zone,
                                  "interview_note": ""},
                            slot_list=listed, zones=zone_options(),
-                           display_zone=zone, utc_to_local=timeutil.utc_to_local)
+                           display_zone=zone, format_slot_range=timeutil.format_slot_range)
 
 
 @bp.post("/employer/slots/<int:slot_id>/delete")

@@ -56,6 +56,29 @@ def world(conn, make_candidate, make_employer, make_job, make_application, make_
     }
 
 
+def test_out_of_range_local_display_falls_back_to_utc(client, conn, world, login_as, csrf_post):
+    slot = slots.create_slot(conn, world["emp_a"], "9999-12-31", "23:00", "23:30", "UTC")
+    slots.create_slot(conn, world["emp_a"], "2030-01-09", "09:00", "09:30", "Asia/Hong_Kong")
+    conn.execute(
+        "UPDATE candidate_profiles SET timezone = 'Asia/Hong_Kong' WHERE user_id = ?",
+        (world["cand_a"],),
+    )
+    fallback = "Fri 31 Dec 9999, 23:00 – 23:30 (UTC)"
+    login_as(client, world["emp_a"], "employer")
+    response = client.get("/employer/slots")
+    assert response.status_code == 200 and fallback in response.get_data(as_text=True)
+
+    login_as(client, world["cand_a"], "candidate")
+    detail = f"/candidate/applications/{world['app_a']}"
+    confirmation = f"{detail}/book/{slot}"
+    for path in (detail, confirmation):
+        response = client.get(path)
+        assert response.status_code == 200 and fallback in response.get_data(as_text=True)
+    assert csrf_post(client, confirmation, {}).status_code == 302
+    response = client.get(detail)
+    assert response.status_code == 200 and fallback in response.get_data(as_text=True)
+
+
 def test_fp_sched_2_eligible_booking(client, conn, world, login_as, csrf_post):
     w = world
     # The candidate's profile zone is Hong Kong; the slot was entered in UTC.

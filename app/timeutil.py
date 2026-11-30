@@ -67,6 +67,20 @@ def format_local(utc_iso: str, tz_name: str) -> str:
     return utc_to_local(utc_iso, tz_name).strftime("%a %d %b %Y, %H:%M") + f" ({tz_name})"
 
 
+def format_slot_range(starts_at: str, ends_at: str, tz_name: str) -> str:
+    """Show a slot in the requested zone, or in UTC if its local time overflows."""
+    try:
+        start = utc_to_local(starts_at, tz_name)
+        end = utc_to_local(ends_at, tz_name)
+    except OverflowError:
+        start = parse_iso(starts_at)
+        end = parse_iso(ends_at)
+        tz_name = "UTC"
+    full_format = "%a %d %b %Y, %H:%M"
+    end_format = "%H:%M" if start.date() == end.date() else full_format
+    return f"{start:{full_format}} – {end:{end_format}} ({tz_name})"
+
+
 def parse_iso(utc_iso: str) -> datetime:
     """Parse a stored UTC ISO string into an aware UTC datetime."""
     return datetime.strptime(utc_iso, _UTC_ISO).replace(tzinfo=timezone.utc)

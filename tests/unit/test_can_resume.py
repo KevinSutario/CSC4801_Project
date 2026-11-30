@@ -70,7 +70,9 @@ def test_resume_form_saves_and_replaces_with_csrf(client, make_candidate, login_
     login_as(client, owner_id, "candidate")
     response = client.get("/candidate/resume")
     assert response.status_code == 200
-    assert "Only you can read your resume." in response.get_data(as_text=True)
+    body = response.get_data(as_text=True)
+    assert "Only you can read your plain-text résumé." in body
+    assert "Employers can view this PDF for jobs you have applied to." in body
     response = csrf_post(client, "/candidate/resume", {"body": "First resume"})
     assert response.status_code == 302
     response = csrf_post(client, "/candidate/resume", {"body": "Updated resume"})

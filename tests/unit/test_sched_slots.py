@@ -7,6 +7,7 @@ booked slot are rejected; booked slots are never shown as available.
 
 import pytest
 
+from app.db import get_db
 from app.errors import Conflict, Forbidden, NotFound, ValidationError
 from app.scheduling import slots as service
 
@@ -103,6 +104,24 @@ def test_invalid_slot_overlapping_own_slot(conn, make_employer):
         service.create_slot(conn, emp, "2030-01-07", "10:15", "10:45", "UTC")
     assert "start" in exc.value.errors or "end" in exc.value.errors
     assert _count_slots(conn) == before
+
+
+def test_overlapping_slot_creation_has_one_winner(app, conn, make_employer, monkeypatch):
+    employer = make_employer()
+    args = (employer, "2030-01-07", "10:00", "10:30", "UTC")
+    transaction = service.transaction
+
+    def before_begin(connection, immediate=False):
+        monkeypatch.setattr(service, "transaction", transaction)
+        with app.app_context():
+            service.create_slot(get_db(), *args)
+        return transaction(connection, immediate=immediate)
+
+    monkeypatch.setattr(service, "transaction", before_begin)
+    with pytest.raises(ValidationError) as exc:
+        service.create_slot(conn, *args)
+    assert "start" in exc.value.errors
+    assert _count_slots(conn) == 1
 
 
 def test_overlap_with_other_employer_is_fine(conn, make_employer):

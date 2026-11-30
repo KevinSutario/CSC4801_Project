@@ -9,7 +9,8 @@
   {% call confirm_box("This will be sent to " ~ job.company_name) %}
     <p><strong>{{ job.title }}</strong></p>
     <p>Shared: your name, your skills, your cover note.</p>
-    <p>Not shared: your resume, your email address, your other applications.</p>
+    <p>The employer can view your uploaded CV PDF if you have one.</p>
+    <p>Your plain-text résumé, email address, and other applications stay private.</p>
     <form method="post">
       {{ csrf_field() }}
       {{ textarea_field("cover_note", "Cover note", cover_note, error) }}

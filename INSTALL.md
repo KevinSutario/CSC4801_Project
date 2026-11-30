@@ -60,7 +60,7 @@ There is no separate migration system. The schema is created by `flask --app app
 python -m flask --app app init-db
 ```
 
-The command is safe to run again on an already initialized database. App startup also upgrades existing initialized databases to add interview notes and server-side login sessions. Users with a cookie from before the session upgrade sign in again. The default local database is stored under Flask’s `instance/` directory. To use a different location, set `DATABASE` before running Flask or the seed script.
+The command is safe to run again on an already initialized database. On startup, Phase 5 and later databases receive any missing CV metadata table, interview-note field, and server-side login session table. The upgrade preserves existing rows. Users with a cookie from before the session upgrade sign in again. The default local database is stored in Flask’s `instance/` directory. Set `DATABASE` before running Flask or the seed script to use a different location.
 
 ## Demo Data and Reset Command
 

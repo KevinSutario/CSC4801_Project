@@ -88,13 +88,13 @@ missing as the score explanation), applied date (shown in UTC, DEFAULT (not in b
 badge, actions. Columns and order from the brief.
 
 **Confirm application** (Keystone approval pattern): a box titled "This will be sent to
-<company>", listing "your name, your skills, your cover note" and "Not shared: your resume, your
-email address, your other applications". Buttons: primary "Submit application", secondary
-"Back to job".
+<company>" lists the candidate's name, skills, and cover note. It explains that the employer can
+view an uploaded CV PDF and that the plain-text résumé, account email address, and other
+applications stay private. The primary button is "Submit application" and the secondary button
+is "Back to job".
 
-**Slot times**: always show the timezone label, for example "Mon 30 Nov, 10:00 to 10:30
-(Asia/Hong_Kong)" (composed in the template from two `utc_to_local` calls; `format_local` stays a
-single-time formatter).
+**Slot times** show the time-zone label. `format_slot_range` displays the full range in UTC if the
+requested zone would put either endpoint outside the supported date range.
 
 ## Forms
 

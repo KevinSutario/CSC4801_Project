@@ -49,19 +49,17 @@ def create_slot(conn: sqlite3.Connection, employer_id: int, date_str: str, start
             errors["end"] = "A slot must be exactly 30 minutes."
         elif starts_at <= now_iso():
             errors["start"] = "Start must be in the future."
-        else:
-            overlap = conn.execute(
-                "SELECT id FROM interview_slots WHERE employer_id = ? AND starts_at < ?"
-                " AND ends_at > ?",
-                (employer_id, ends_at, starts_at),
-            ).fetchone()
-            if overlap is not None:
-                errors["start"] = "This overlaps another of your slots."
-
     if errors:
         raise ValidationError(errors)
 
-    with transaction(conn):
+    with transaction(conn, immediate=True):
+        overlap = conn.execute(
+            "SELECT 1 FROM interview_slots WHERE employer_id = ? AND starts_at < ?"
+            " AND ends_at > ?",
+            (employer_id, ends_at, starts_at),
+        ).fetchone()
+        if overlap is not None:
+            raise ValidationError({"start": "This overlaps another of your slots."})
         cursor = conn.execute(
             "INSERT INTO interview_slots (employer_id, starts_at, ends_at, created_tz,"
             " created_at, interview_note) VALUES (?, ?, ?, ?, ?, ?)",
