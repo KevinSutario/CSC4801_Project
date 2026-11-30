@@ -77,10 +77,11 @@ def slots():
             )
         except ValidationError as exc:
             listed = slots_service.list_slots_for_employer(conn, g.user["id"])
+            display_zone = _last_used_zone(conn) if "timezone" in exc.errors else values["timezone"]
             return render_template("scheduling/slots.html", errors=exc.errors,
                                    form=values, slot_list=listed,
                                    zones=zone_options(),
-                                   display_zone=values["timezone"] or "UTC",
+                                   display_zone=display_zone,
                                    utc_to_local=timeutil.utc_to_local), 400
         flash("Slot added", "success")
         return redirect("/employer/slots")

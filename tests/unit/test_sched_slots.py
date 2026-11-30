@@ -147,6 +147,22 @@ def test_bad_date_error_shown_under_date_field(client, conn, make_employer, logi
     assert 'id="start-error"' not in body     # the start box does not
 
 
+def test_invalid_timezone_keeps_existing_slot_visible(
+    client, conn, make_employer, login_as, csrf_post
+):
+    employer = make_employer()
+    service.create_slot(conn, employer, "2030-01-07", "10:00", "10:30", "Asia/Hong_Kong")
+    login_as(client, employer, "employer")
+
+    response = csrf_post(client, "/employer/slots", {
+        "date": "2030-01-08", "start": "10:00", "end": "10:30", "timezone": "Unknown/Zone",
+    })
+    assert response.status_code == 400
+    assert b"Choose a valid time zone." in response.data
+    assert b"Your slots (shown in Asia/Hong_Kong)" in response.data
+    assert _count_slots(conn) == 1
+
+
 def test_employer_post_valid_slot_creates_and_stores_utc(client, conn, make_employer,
                                                          login_as, csrf_post):
     """The success path: a real employer POST creates the slot (302 back to the
