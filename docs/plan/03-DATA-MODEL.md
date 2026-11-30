@@ -9,8 +9,8 @@ the schema.
 
 ## Conventions
 
-- `id INTEGER PRIMARY KEY` on every table.
-- Times: `TEXT` holding UTC ISO-8601 with a `Z`, for example `2026-11-30T02:00:00Z`.
+- Entity IDs use `INTEGER PRIMARY KEY`. The session table uses the token digest as its key.
+- Application timestamps use UTC ISO-8601 text with a `Z`, for example `2026-11-30T02:00:00Z`. Login expiry uses Unix seconds.
 - Booleans: `INTEGER` 0 or 1 with a CHECK.
 - Every foreign key states `ON DELETE` explicitly. `PRAGMA foreign_keys = ON` is set on every
   connection in `db.get_db()`.
@@ -29,6 +29,13 @@ CREATE TABLE users (
   display_name  TEXT NOT NULL,
   created_at    TEXT NOT NULL
 );
+
+CREATE TABLE auth_sessions (
+  token_hash TEXT PRIMARY KEY NOT NULL,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX ix_auth_sessions_expires ON auth_sessions (expires_at);
 
 CREATE TABLE candidate_profiles (
   user_id     INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -153,6 +160,7 @@ users (candidate) 1 ─ 1 candidate_profiles
 users (candidate) 1 ─ * candidate_skills * ─ 1 skills
 users (candidate) 1 ─ 0..1 resumes
 users (candidate) 1 ─ 0..1 resume_files
+users 1 ─ * auth_sessions
 users (employer)  1 ─ 1 companies 1 ─ * jobs 1 ─ * job_skills * ─ 1 skills
 jobs 1 ─ * applications * ─ 1 users (candidate)
 users (employer) 1 ─ * interview_slots 1 ─ 0..1 bookings 1 ─ 1 applications
@@ -171,6 +179,10 @@ users 1 ─ * audit_log
   (FP-EMP-2): the service refuses first, the constraint stops a cascade if it somehow slips through.
 - Existing initialized databases add `interview_note` on startup. Existing slots and bookings keep
   their IDs and times. An empty note is the default.
+- Startup adds `auth_sessions` to initialized databases. Tokens are issued at sign-in and stored
+  as digests, with an index for clearing expired rows.
+- Startup adds an empty `resume_files` table to pre-CV databases. Existing plain-text résumés stay
+  in `resumes`.
 
 ## Audit actions (fixed list)
 

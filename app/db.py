@@ -14,10 +14,12 @@ from flask import current_app, g
 # Every table in docs/plan/03-DATA-MODEL.md, in schema.sql order.
 REQUIRED_TABLES: tuple[str, ...] = (
     "users",
+    "auth_sessions",
     "candidate_profiles",
     "skills",
     "candidate_skills",
     "resumes",
+    "resume_files",
     "companies",
     "jobs",
     "job_skills",
@@ -73,16 +75,38 @@ def user_tables(db: sqlite3.Connection) -> list[str]:
     ]
 
 
-def upgrade_interview_slot_notes() -> None:
-    """Add notes to initialized databases without changing existing bookings."""
+def upgrade_existing_schema() -> None:
+    """Apply the additive schema changes to a database with the core tables."""
     conn = get_db()
-    columns = "SELECT name FROM pragma_table_info('interview_slots')"
-    existing = {row["name"] for row in conn.execute(columns)}
-    if not existing or "interview_note" in existing or missing_tables(conn):
+    missing = set(missing_tables(conn))
+    has_note = (
+        "SELECT 1 FROM pragma_table_info('interview_slots') WHERE name = 'interview_note'"
+    )
+    if missing - {"auth_sessions", "resume_files"}:
         return
+    if not missing and conn.execute(has_note).fetchone() is not None:
+        return
+
     with transaction(conn, immediate=True):
-        # Another process may have applied the upgrade while we waited for the lock.
-        if "interview_note" not in {row["name"] for row in conn.execute(columns)}:
+        if "auth_sessions" in missing:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS auth_sessions ("
+                " token_hash TEXT PRIMARY KEY NOT NULL,"
+                " user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,"
+                " expires_at INTEGER NOT NULL)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS ix_auth_sessions_expires ON auth_sessions (expires_at)"
+            )
+        if "resume_files" in missing:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS resume_files ("
+                " owner_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,"
+                " stored_name TEXT NOT NULL, original_name TEXT NOT NULL,"
+                " content_type TEXT NOT NULL, size_bytes INTEGER NOT NULL,"
+                " updated_at TEXT NOT NULL)"
+            )
+        if conn.execute(has_note).fetchone() is None:
             conn.execute(
                 "ALTER TABLE interview_slots ADD COLUMN interview_note TEXT NOT NULL DEFAULT ''"
             )

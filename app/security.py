@@ -6,6 +6,7 @@ and the in-memory login rate limiter. See docs/plan/04-AUTH-SECURITY.md.
 """
 
 import functools
+import hashlib
 import hmac
 import secrets
 import time
@@ -21,7 +22,7 @@ from flask import (
     url_for,
 )
 
-from .db import get_db
+from .db import get_db, transaction
 
 # ---- Security headers (docs/plan/04-AUTH-SECURITY.md, exact list) -----------
 _CSP = (
@@ -54,6 +55,7 @@ def login_required(view):
             abort(401)
         return view(*args, **kwargs)
 
+    wrapped.requires_login = True
     return wrapped
 
 
@@ -71,6 +73,7 @@ def role_required(role: str):
                 abort(403)
             return view(*args, **kwargs)
 
+        wrapped.requires_login = True
         return wrapped
 
     return decorator
@@ -130,18 +133,51 @@ def init_app(app: Flask) -> None:
         return {"current_user": g.get("user")}
 
 
-def load_user() -> None:
-    """before_request: put the current user dict on g.user, or None.
+def _login_token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
-    Clears the session if the stored user_id no longer maps to a row.
-    """
+
+def create_login_session(user_id: int) -> str:
+    """Return a new login token and persist only its digest and expiry."""
+    token = secrets.token_urlsafe(32)
+    now = int(time.time())
+    expires_at = now + int(current_app.permanent_session_lifetime.total_seconds())
+    conn = get_db()
+    with transaction(conn):
+        conn.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (now,))
+        conn.execute(
+            "INSERT INTO auth_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+            (_login_token_hash(token), user_id, expires_at),
+        )
+    return token
+
+
+def revoke_login_session() -> None:
+    """Remove the current browser's login token from the server."""
+    token = session.get("login_token")
+    if isinstance(token, str):
+        conn = get_db()
+        with transaction(conn):
+            conn.execute(
+                "DELETE FROM auth_sessions WHERE token_hash = ?", (_login_token_hash(token),)
+            )
+
+
+def load_user() -> None:
+    """Load the user for a live login token, clearing expired or revoked sessions."""
     g.user = None
     user_id = session.get("user_id")
     if user_id is None:
         return
-    row = get_db().execute(
-        "SELECT id, email, role, display_name FROM users WHERE id = ?", (user_id,)
-    ).fetchone()
+    token = session.get("login_token")
+    row = None
+    if isinstance(token, str):
+        row = get_db().execute(
+            "SELECT u.id, u.email, u.role, u.display_name"
+            " FROM auth_sessions AS s JOIN users AS u ON u.id = s.user_id"
+            " WHERE s.token_hash = ? AND s.user_id = ? AND s.expires_at > ?",
+            (_login_token_hash(token), user_id, int(time.time())),
+        ).fetchone()
     if row is None:
         session.clear()
         return
@@ -163,9 +199,15 @@ def rotate_csrf() -> None:
 def csrf_protect() -> None:
     """before_request: reject an unsafe-method request with a bad CSRF token."""
     if request.method in _CSRF_METHODS:
+        view = current_app.view_functions.get(request.endpoint)
+        if g.get("user") is None and getattr(view, "requires_login", False):
+            abort(401)
         sent = request.form.get("csrf_token") or ""
         expected = session.get("csrf") or ""
-        if not expected or not hmac.compare_digest(sent, expected):
+        if (
+            not isinstance(expected, str) or not expected or not expected.isascii()
+            or not sent.isascii() or not hmac.compare_digest(sent, expected)
+        ):
             abort(403)
 
 
@@ -177,11 +219,11 @@ def add_security_headers(response):
 
 
 def is_safe_next(target: str | None) -> bool:
-    """True only for a local path: starts with a single '/', no backslash, no scheme."""
+    """True for a local path without backslashes or ASCII control characters."""
     if not target or not isinstance(target, str):
         return False
     if not target.startswith("/") or target.startswith("//"):
         return False
     if "\\" in target:
         return False
-    return True
+    return all(ord(character) >= 32 and ord(character) != 127 for character in target)

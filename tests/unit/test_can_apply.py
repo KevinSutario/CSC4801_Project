@@ -82,8 +82,7 @@ def test_apply_routes_confirm_submit_and_missing_job(
     assert "already applied" in duplicate.get_data(as_text=True)
     assert client.get("/jobs/99999/apply").status_code == 404
 
-    with client.session_transaction() as session:
-        session["user_id"] = employer_id
+    login_as(client, employer_id, "employer")
     assert csrf_post(client, f"/jobs/{job_id}/apply", {}).status_code == 403
 
 

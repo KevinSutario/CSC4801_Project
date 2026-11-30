@@ -34,32 +34,35 @@ def test_fp_can_1_profile_and_private_resume_rules(
     with pytest.raises(ValidationError):
         resume_service.save_resume(conn, owner_id, "x" * (resume_service.RESUME_MAX_CHARS + 1))
 
-    with client.session_transaction() as session:
-        session["user_id"] = owner_id
+    login_as(client, owner_id, "candidate")
     response = client.get(f"/candidates/{owner_id}/resume")
     assert response.status_code == 200
     assert "Replacement resume" in response.get_data(as_text=True)
 
-    with client.session_transaction() as session:
-        session["user_id"] = other_candidate_id
+    login_as(client, other_candidate_id, "candidate")
     assert client.get(f"/candidates/{owner_id}/resume").status_code == 403
 
-    with client.session_transaction() as session:
-        session["user_id"] = employer_id
+    login_as(client, employer_id, "employer")
     assert client.get(f"/candidates/{owner_id}/resume").status_code == 403
 
     missing_id = make_candidate(email="empty@example.com", skills=())
-    with client.session_transaction() as session:
-        session["user_id"] = missing_id
+    login_as(client, missing_id, "candidate")
     assert client.get(f"/candidates/{missing_id}/resume").status_code == 404
 
     resume_service.save_resume(conn, owner_id, "<script>alert(1)</script>")
-    with client.session_transaction() as session:
-        session["user_id"] = owner_id
+    login_as(client, owner_id, "candidate")
     response = client.get(f"/candidates/{owner_id}/resume")
     body = response.get_data(as_text=True)
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in body
     assert "<script>alert(1)</script>" not in body
+
+
+@pytest.mark.parametrize("suffix", ["", "/file"])
+def test_direct_resume_routes_require_candidate_role(client, make_employer, login_as, suffix):
+    employer = make_employer()
+    login_as(client, employer, "employer")
+
+    assert client.get(f"/candidates/{employer}/resume{suffix}").status_code == 403
 
 
 def test_resume_form_saves_and_replaces_with_csrf(client, make_candidate, login_as, csrf_post):
@@ -67,7 +70,9 @@ def test_resume_form_saves_and_replaces_with_csrf(client, make_candidate, login_
     login_as(client, owner_id, "candidate")
     response = client.get("/candidate/resume")
     assert response.status_code == 200
-    assert "Only you can read your resume." in response.get_data(as_text=True)
+    body = response.get_data(as_text=True)
+    assert "Only you can read your plain-text résumé." in body
+    assert "Employers can view this PDF for jobs you have applied to." in body
     response = csrf_post(client, "/candidate/resume", {"body": "First resume"})
     assert response.status_code == 302
     response = csrf_post(client, "/candidate/resume", {"body": "Updated resume"})

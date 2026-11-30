@@ -12,6 +12,7 @@ from werkzeug.security import generate_password_hash
 
 from app import create_app
 from app.db import get_db, now_iso, transaction
+from app.security import create_login_session
 from app.skills import get_or_create_skill_ids
 
 _UNIQUE = {}  # default email -> next suffix; two factory calls never clash
@@ -229,15 +230,19 @@ def _csrf_post(client, url: str, data: dict, **kwargs):
 
 
 def _login_as(client, user_id: int, role: str) -> None:
+    with client.application.app_context():
+        token = create_login_session(user_id)
     with client.session_transaction() as sess:
+        sess.clear()
         sess["user_id"] = user_id
         sess["role"] = role
         sess["csrf"] = secrets.token_urlsafe(32)
+        sess["login_token"] = token
 
 
 @pytest.fixture()
 def login_as():
-    """Sign a test client in by setting the session directly, plus a csrf token."""
+    """Sign in a test client with a valid server-side session and CSRF token."""
     return _login_as
 
 
