@@ -62,6 +62,14 @@ def test_fp_can_1_profile_and_private_resume_rules(
     assert "<script>alert(1)</script>" not in body
 
 
+@pytest.mark.parametrize("suffix", ["", "/file"])
+def test_direct_resume_routes_require_candidate_role(client, make_employer, login_as, suffix):
+    employer = make_employer()
+    login_as(client, employer, "employer")
+
+    assert client.get(f"/candidates/{employer}/resume{suffix}").status_code == 403
+
+
 def test_resume_form_saves_and_replaces_with_csrf(client, make_candidate, login_as, csrf_post):
     owner_id = make_candidate(skills=())
     login_as(client, owner_id, "candidate")

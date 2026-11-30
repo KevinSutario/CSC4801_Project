@@ -45,10 +45,10 @@ Keystone exposes server-rendered HTML routes rather than a JSON API. The registe
 | `candidates.today` | GET `/candidate/` | Candidate. |
 | `candidates.profile` | GET, POST `/candidate/profile` | Candidate; own profile. |
 | `candidates.resume` | GET, POST `/candidate/resume` | Candidate; own résumé. |
-| `candidates.resume_view` | GET `/candidates/<int:candidate_id>/resume` | Signed-in; owner only. |
+| `candidates.resume_view` | GET `/candidates/<int:candidate_id>/resume` | Candidate; owner only. |
 | `candidates.resume_file` | POST `/candidate/resume/file` | Candidate; upload or replace own PDF; CSRF-protected. |
 | `candidates.resume_file_delete` | POST `/candidate/resume/file/delete` | Candidate; remove own PDF; CSRF-protected. |
-| `candidates.resume_file_view` | GET `/candidates/<int:candidate_id>/resume/file` | Signed-in; owner only. |
+| `candidates.resume_file_view` | GET `/candidates/<int:candidate_id>/resume/file` | Candidate; owner only. |
 | `employers.home` | GET `/employer/` | Employer. |
 | `employers.company` | GET, POST `/employer/company` | Employer; own company. |
 | `jobs.my_jobs` | GET `/employer/jobs` | Employer; own jobs. |
