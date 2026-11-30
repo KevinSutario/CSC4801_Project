@@ -13,13 +13,13 @@ marks. This file is the spec, and it doubles as the checklist every reviewer use
 | Email | stripped and lower-cased; basic format check; unique (case-insensitive) |
 | Sign-up errors | field messages, HTTP 400, form refilled except password |
 | Duplicate email | same generic message as other errors where the brief allows, to limit account probing |
-| Session | Flask signed cookie. Holds only `user_id`, `role`, `csrf`. |
-| Sign in | `session.clear()` first (stops session fixation), then set values and a new CSRF token |
-| Sign out | POST only, with CSRF. `session.clear()`. |
+| Session | Flask signed cookie with user ID, role, CSRF token, and a random login token. SQLite holds the login token's digest and expiry. |
+| Sign in | Clear the previous cookie session, issue a new login token, and rotate the CSRF token. |
+| Sign out | POST with CSRF. Revoke the current login token and clear the cookie session. |
 | Cookie flags | `SESSION_COOKIE_HTTPONLY=True`, `SESSION_COOKIE_SAMESITE="Lax"`, `SESSION_COOKIE_SECURE` on when served over HTTPS |
-| Session lifetime | from the brief; default `PERMANENT_SESSION_LIFETIME` 8 hours |
+| Session lifetime | `PERMANENT_SESSION_LIFETIME` defaults to 8 hours from sign-in. |
 | Brute force | per email and per IP: 5 failed logins in 10 minutes blocks the next try for 10 minutes (in-memory dict, fine for one process). Message does not say whether the email exists. |
-| Current user | `security.load_user` runs before every request: reads `session["user_id"]`, loads the row, puts it on `g.user`. A deleted user means the session is cleared. |
+| Current user | `security.load_user` runs before every request. A live login-token digest tied to an existing user provides `g.user`. Expired, revoked, and legacy sessions are cleared. |
 
 ## Authorization
 

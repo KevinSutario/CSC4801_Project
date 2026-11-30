@@ -73,7 +73,10 @@ def test_application_and_job_deletion_have_one_winner(
         monkeypatch.setattr(job_service, "transaction", before_delete)
         with pytest.raises(Conflict):
             job_service.delete_job(conn, employer, job)
-        assert conn.execute("SELECT COUNT(*) FROM applications WHERE job_id = ?", (job,)).fetchone()[0] == 1
+        applications = conn.execute(
+            "SELECT COUNT(*) FROM applications WHERE job_id = ?", (job,)
+        ).fetchone()[0]
+        assert applications == 1
         assert job_service.get_job(conn, job)["id"] == job
     else:
         transaction = service.transaction
@@ -85,7 +88,10 @@ def test_application_and_job_deletion_have_one_winner(
         monkeypatch.setattr(service, "transaction", before_apply)
         with pytest.raises(NotFound):
             service.apply(conn, candidate, job, "")
-        assert conn.execute("SELECT COUNT(*) FROM applications WHERE job_id = ?", (job,)).fetchone()[0] == 0
+        applications = conn.execute(
+            "SELECT COUNT(*) FROM applications WHERE job_id = ?", (job,)
+        ).fetchone()[0]
+        assert applications == 0
 
 
 def test_apply_routes_confirm_submit_and_missing_job(
@@ -115,8 +121,7 @@ def test_apply_routes_confirm_submit_and_missing_job(
     assert "already applied" in duplicate.get_data(as_text=True)
     assert client.get("/jobs/99999/apply").status_code == 404
 
-    with client.session_transaction() as session:
-        session["user_id"] = employer_id
+    login_as(client, employer_id, "employer")
     assert csrf_post(client, f"/jobs/{job_id}/apply", {}).status_code == 403
 
 

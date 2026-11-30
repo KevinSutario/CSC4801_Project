@@ -17,6 +17,7 @@ The request flow is: browser request → Flask security hooks (load user, enforc
 `app/schema.sql` defines these relational records:
 
 - `users` stores unique case-insensitive email, password hash, role, display name, and creation time.
+- `auth_sessions` stores each active login's token digest, user ID, and expiry.
 - A candidate has one `candidate_profiles` row, zero or more `candidate_skills` linked to normalized `skills`, and at most one `resumes` row.
 - A candidate can also have one `resume_files` row. SQLite tracks the original filename, server-generated storage name, content type, size, and update time. The PDF is stored on disk under `UPLOAD_DIR`.
 - An employer has one `companies` row and may own many `jobs`; job requirements use `job_skills` linked to `skills`.
@@ -28,7 +29,7 @@ Foreign keys express ownership and deletion behavior. Job deletion is refused by
 
 ## Authentication and Authorization
 
-Accounts use an email, password, and one of the two roles (`candidate` or `employer`). Passwords are stored using Werkzeug’s salted password-hashing functions. Flask’s signed session holds the user identity and role; signing in clears the prior session and rotates the CSRF token. The cookie is HTTP-only and SameSite=Lax, with the secure flag configurable for HTTPS. Failed-login throttling is in process memory.
+Accounts use an email, password, and one of the two roles (`candidate` or `employer`). Passwords are stored using Werkzeug’s salted password-hashing functions. Signing in clears the prior cookie session, issues a server-validated login token, and rotates the CSRF token. Sign-out revokes that token. Login tokens expire after the configured session lifetime. The signed cookie is HTTP-only and SameSite=Lax, with the secure flag configurable for HTTPS. Failed-login throttling is in process memory.
 
 Protected routes use `login_required` and/or `role_required`. Services receive the acting user’s ID and enforce ownership on every object operation. A missing object returns 404 when the caller could otherwise access it; an existing object owned by another user returns 403. The résumé-view rule deliberately returns 403 for any candidate ID other than the viewer’s own, including a nonexistent ID, as recorded in D10. See [the authentication and security plan](docs/plan/04-AUTH-SECURITY.md).
 
@@ -41,7 +42,7 @@ Keystone exposes server-rendered HTML routes rather than a JSON API. The registe
 | `core.index` | GET `/` | Public; signed-in users are redirected to their role home. |
 | `auth.register` | GET, POST `/auth/register` | Public. |
 | `auth.login` | GET, POST `/auth/login` | Public. |
-| `auth.logout` | POST `/auth/logout` | CSRF-protected; clears the session. |
+| `auth.logout` | POST `/auth/logout` | Signed-in; CSRF-protected; revokes the current login token and clears the cookie session. |
 | `candidates.today` | GET `/candidate/` | Candidate. |
 | `candidates.profile` | GET, POST `/candidate/profile` | Candidate; own profile. |
 | `candidates.resume` | GET, POST `/candidate/resume` | Candidate; own résumé. |

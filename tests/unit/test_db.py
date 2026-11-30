@@ -8,6 +8,7 @@ from app.skills import parse_skill_list
 
 EXPECTED_TABLES = {
     "users",
+    "auth_sessions",
     "candidate_profiles",
     "skills",
     "candidate_skills",
@@ -56,6 +57,19 @@ def test_interview_note_upgrade_preserves_bookings(
     assert conn.execute(
         "SELECT interview_note FROM interview_slots WHERE id = ?", (slot,)
     ).fetchone()[0] == "Room 301"
+
+
+def test_auth_sessions_upgrade_preserves_existing_users(app, conn, make_candidate):
+    candidate = make_candidate()
+    conn.execute("DROP TABLE IF EXISTS auth_sessions")
+    config = {key: app.config[key] for key in ("TESTING", "SECRET_KEY", "DATABASE", "UPLOAD_DIR")}
+
+    create_app(config)
+    create_app(config)
+
+    assert conn.execute("SELECT COUNT(*) FROM auth_sessions").fetchone()[0] == 0
+    user = conn.execute("SELECT id FROM users WHERE id = ?", (candidate,)).fetchone()
+    assert user["id"] == candidate
 
 
 def test_foreign_keys_on(conn):

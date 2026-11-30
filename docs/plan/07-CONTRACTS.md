@@ -70,6 +70,8 @@ Routes catch `ValidationError` themselves and re-render the form with status 400
 def init_app(app: Flask) -> None     # before_request: load_user, csrf_protect; after_request: headers
 def login_required(view)              # decorator
 def role_required(role: str)          # decorator factory: "candidate" | "employer"
+def create_login_session(user_id: int) -> str  # persist the token digest and return the raw token
+def revoke_login_session() -> None            # revoke the current login token
 def csrf_token() -> str               # creates session["csrf"] if missing
 def rotate_csrf() -> None             # new token (call after login)
 def is_safe_next(target: str | None) -> bool
@@ -128,7 +130,7 @@ make_slot(employer_id: int, starts_at="2030-01-07T02:00:00Z",
           ends_at="2030-01-07T02:30:00Z", created_tz="UTC") -> int
 make_booking(application_id: int, slot_id: int) -> int
 login(client, email, password) -> Response           # through /auth/login (works after T05)
-login_as(client, user_id: int, role: str) -> None     # sets the session directly, plus a csrf token
+login_as(client, user_id: int, role: str) -> None     # issues a valid login session and CSRF token
 csrf_post(client, url, data: dict, **kwargs) -> Response   # adds the session CSRF token
 ```
 Factories insert with SQL directly (not through services), so lanes do not depend on each other.

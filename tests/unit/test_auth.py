@@ -59,6 +59,29 @@ def test_fp_auth_1_registration_and_session_lifecycle(client, conn):
     assert resp.headers["Location"].endswith("/candidate/")
 
 
+def test_logout_revokes_only_its_server_side_session(app, client, conn):
+    assert _register_form(client).status_code == 302
+    another_session = app.test_client()
+    assert another_session.post("/auth/login", data={
+        "email": "new@example.com", "password": "Passw0rd!", "csrf_token": _token(another_session),
+    }).status_code == 302
+    assert conn.execute("SELECT COUNT(*) FROM auth_sessions").fetchone()[0] == 2
+
+    assert client.post("/auth/logout", data={"csrf_token": _token(client)}).status_code == 302
+    assert conn.execute("SELECT COUNT(*) FROM auth_sessions").fetchone()[0] == 1
+    assert client.get("/candidate/profile").location.startswith("/auth/login")
+    assert another_session.get("/candidate/profile").status_code == 200
+
+
+def test_expired_server_side_session_is_rejected(client, conn):
+    assert _register_form(client).status_code == 302
+    conn.execute("UPDATE auth_sessions SET expires_at = 0")
+
+    assert client.get("/candidate/profile").location.startswith("/auth/login")
+    with client.session_transaction() as sess:
+        assert "user_id" not in sess
+
+
 @pytest.mark.parametrize(
     "email,password,role,name,bad_field",
     [

@@ -122,14 +122,12 @@ def test_load_user_sets_g_user_for_real_user(app):
             "SELECT id FROM users WHERE email = ?", ("me@example.com",)
         ).fetchone()["id"]
 
-    client = app.test_client()
-    with client.session_transaction() as sess:
-        sess["user_id"] = uid
     # Drive one request through load_user, then read g.user inside a request context.
     with app.test_request_context("/"):
         from flask import session as flask_session
 
         flask_session["user_id"] = uid
+        flask_session["login_token"] = security.create_login_session(uid)
         security.load_user()
         from flask import g
 

@@ -9,7 +9,10 @@ from werkzeug.routing import ValidationError as InvalidRoute
 
 from . import errors, security
 from .config import Config
-from .db import close_db, get_db, init_db, missing_tables, upgrade_interview_slot_notes, user_tables
+from .db import (
+    close_db, get_db, init_db, missing_tables, upgrade_auth_sessions,
+    upgrade_interview_slot_notes, user_tables,
+)
 
 
 class _SQLiteIdConverter(IntegerConverter):
@@ -87,6 +90,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         if not os.path.exists(app.config["DATABASE"]):
             init_db()
         else:
+            upgrade_auth_sessions()
             upgrade_interview_slot_notes()
 
     return app

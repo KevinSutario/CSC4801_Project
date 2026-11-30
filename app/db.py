@@ -14,6 +14,7 @@ from flask import current_app, g
 # Every table in docs/plan/03-DATA-MODEL.md, in schema.sql order.
 REQUIRED_TABLES: tuple[str, ...] = (
     "users",
+    "auth_sessions",
     "candidate_profiles",
     "skills",
     "candidate_skills",
@@ -71,6 +72,23 @@ def user_tables(db: sqlite3.Connection) -> list[str]:
             " AND name NOT LIKE 'sqlite_%' ORDER BY name"
         )
     ]
+
+
+def upgrade_auth_sessions() -> None:
+    """Add server-side session state to an already initialized database."""
+    conn = get_db()
+    if missing_tables(conn) != ["auth_sessions"]:
+        return
+    with transaction(conn, immediate=True):
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS auth_sessions ("
+            " token_hash TEXT PRIMARY KEY NOT NULL,"
+            " user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,"
+            " expires_at INTEGER NOT NULL)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS ix_auth_sessions_expires ON auth_sessions (expires_at)"
+        )
 
 
 def upgrade_interview_slot_notes() -> None:

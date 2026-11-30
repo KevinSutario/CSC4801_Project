@@ -6,6 +6,7 @@ and the in-memory login rate limiter. See docs/plan/04-AUTH-SECURITY.md.
 """
 
 import functools
+import hashlib
 import hmac
 import secrets
 import time
@@ -21,7 +22,7 @@ from flask import (
     url_for,
 )
 
-from .db import get_db
+from .db import get_db, transaction
 
 # ---- Security headers (docs/plan/04-AUTH-SECURITY.md, exact list) -----------
 _CSP = (
@@ -132,18 +133,51 @@ def init_app(app: Flask) -> None:
         return {"current_user": g.get("user")}
 
 
-def load_user() -> None:
-    """before_request: put the current user dict on g.user, or None.
+def _login_token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
-    Clears the session if the stored user_id no longer maps to a row.
-    """
+
+def create_login_session(user_id: int) -> str:
+    """Return a new login token and persist only its digest and expiry."""
+    token = secrets.token_urlsafe(32)
+    now = int(time.time())
+    expires_at = now + int(current_app.permanent_session_lifetime.total_seconds())
+    conn = get_db()
+    with transaction(conn):
+        conn.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (now,))
+        conn.execute(
+            "INSERT INTO auth_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+            (_login_token_hash(token), user_id, expires_at),
+        )
+    return token
+
+
+def revoke_login_session() -> None:
+    """Remove the current browser's login token from the server."""
+    token = session.get("login_token")
+    if isinstance(token, str):
+        conn = get_db()
+        with transaction(conn):
+            conn.execute(
+                "DELETE FROM auth_sessions WHERE token_hash = ?", (_login_token_hash(token),)
+            )
+
+
+def load_user() -> None:
+    """Load the user for a live login token, clearing expired or revoked sessions."""
     g.user = None
     user_id = session.get("user_id")
     if user_id is None:
         return
-    row = get_db().execute(
-        "SELECT id, email, role, display_name FROM users WHERE id = ?", (user_id,)
-    ).fetchone()
+    token = session.get("login_token")
+    row = None
+    if isinstance(token, str):
+        row = get_db().execute(
+            "SELECT u.id, u.email, u.role, u.display_name"
+            " FROM auth_sessions AS s JOIN users AS u ON u.id = s.user_id"
+            " WHERE s.token_hash = ? AND s.user_id = ? AND s.expires_at > ?",
+            (_login_token_hash(token), user_id, int(time.time())),
+        ).fetchone()
     if row is None:
         session.clear()
         return

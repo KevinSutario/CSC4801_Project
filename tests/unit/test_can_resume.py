@@ -34,28 +34,23 @@ def test_fp_can_1_profile_and_private_resume_rules(
     with pytest.raises(ValidationError):
         resume_service.save_resume(conn, owner_id, "x" * (resume_service.RESUME_MAX_CHARS + 1))
 
-    with client.session_transaction() as session:
-        session["user_id"] = owner_id
+    login_as(client, owner_id, "candidate")
     response = client.get(f"/candidates/{owner_id}/resume")
     assert response.status_code == 200
     assert "Replacement resume" in response.get_data(as_text=True)
 
-    with client.session_transaction() as session:
-        session["user_id"] = other_candidate_id
+    login_as(client, other_candidate_id, "candidate")
     assert client.get(f"/candidates/{owner_id}/resume").status_code == 403
 
-    with client.session_transaction() as session:
-        session["user_id"] = employer_id
+    login_as(client, employer_id, "employer")
     assert client.get(f"/candidates/{owner_id}/resume").status_code == 403
 
     missing_id = make_candidate(email="empty@example.com", skills=())
-    with client.session_transaction() as session:
-        session["user_id"] = missing_id
+    login_as(client, missing_id, "candidate")
     assert client.get(f"/candidates/{missing_id}/resume").status_code == 404
 
     resume_service.save_resume(conn, owner_id, "<script>alert(1)</script>")
-    with client.session_transaction() as session:
-        session["user_id"] = owner_id
+    login_as(client, owner_id, "candidate")
     response = client.get(f"/candidates/{owner_id}/resume")
     body = response.get_data(as_text=True)
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in body
