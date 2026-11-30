@@ -14,6 +14,7 @@ from app.security import (
     is_login_blocked,
     is_safe_next,
     login_key,
+    login_required,
     record_failed_login,
     reset_login_failures,
     rotate_csrf,
@@ -100,6 +101,7 @@ def login():
 
 
 @bp.route("/logout", methods=["POST"])
+@login_required
 def logout():
     session.clear()
     flash("Signed out", "success")

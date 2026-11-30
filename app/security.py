@@ -54,6 +54,7 @@ def login_required(view):
             abort(401)
         return view(*args, **kwargs)
 
+    wrapped.requires_login = True
     return wrapped
 
 
@@ -71,6 +72,7 @@ def role_required(role: str):
                 abort(403)
             return view(*args, **kwargs)
 
+        wrapped.requires_login = True
         return wrapped
 
     return decorator
@@ -163,6 +165,9 @@ def rotate_csrf() -> None:
 def csrf_protect() -> None:
     """before_request: reject an unsafe-method request with a bad CSRF token."""
     if request.method in _CSRF_METHODS:
+        view = current_app.view_functions.get(request.endpoint)
+        if g.get("user") is None and getattr(view, "requires_login", False):
+            abort(401)
         sent = request.form.get("csrf_token") or ""
         expected = session.get("csrf") or ""
         if (

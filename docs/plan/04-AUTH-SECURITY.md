@@ -39,10 +39,10 @@ marks. This file is the spec, and it doubles as the checklist every reviewer use
 
 | Threat | Control |
 |---|---|
-| CSRF | Every POST form has `<input type="hidden" name="csrf_token">` from the `csrf_field()` macro. `before_request` rejects a POST with a missing or wrong token (403), compared with `hmac.compare_digest`. No exceptions, logout included. |
+| CSRF | Every POST form includes the token from `csrf_field()`. An unauthenticated write to a protected route returns 401. Public forms and authenticated writes return 403 for missing or invalid tokens. Valid-format tokens are compared with `hmac.compare_digest`. |
 | SQL injection | Only `?` placeholders. No f-strings or `%` or `+` in SQL. Column and sort names, if dynamic, come from a fixed allowlist dict. |
 | XSS | Jinja autoescape stays on. Never use `|safe` or `Markup()` on user data. No inline event handlers. |
-| Open redirect | `next` parameter is accepted only if it starts with `/` and not `//`. |
+| Open redirect | `next` must begin with a single slash and contain neither backslashes nor ASCII control characters. |
 | Clickjacking | `X-Frame-Options: DENY` and CSP `frame-ancestors 'none'` |
 | Content sniffing | `X-Content-Type-Options: nosniff` on every response |
 | CSP | `default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` |
@@ -50,7 +50,7 @@ marks. This file is the spec, and it doubles as the checklist every reviewer use
 | Debug leaks | `debug` off in Docker. Error handlers render plain pages for 400, 403, 404, 413, 500 without tracebacks. |
 | Secrets | `SECRET_KEY` from env only. Never committed. `.env` stays gitignored. |
 | Mass assignment | Services take named fields only. Never `**request.form`. `role` is never editable after sign-up. |
-| Integer ids | Route converters `<int:job_id>`, so non-numbers give 404. |
+| Integer ids | Route converters such as `<int:job_id>` return 404 for values outside SQLite's integer range. |
 
 ## Resumes
 

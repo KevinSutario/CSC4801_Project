@@ -17,6 +17,17 @@ def test_post_without_csrf_token_is_403(client):
     assert resp.status_code == 403
 
 
+@pytest.mark.parametrize("path", [
+    "/employer/slots", "/jobs/1/apply", "/candidate/resume", "/auth/logout",
+])
+def test_protected_post_requires_login_before_csrf(client, path):
+    assert client.post(path).status_code == 401
+
+
+def test_public_login_still_requires_csrf(client):
+    assert client.post("/auth/login").status_code == 403
+
+
 def test_post_with_correct_csrf_token_is_not_403(client):
     with client.session_transaction() as sess:
         sess["csrf"] = "known-token"
