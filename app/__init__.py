@@ -4,14 +4,30 @@ import os
 
 import click
 from flask import Flask
+from werkzeug.routing import IntegerConverter
+from werkzeug.routing import ValidationError as InvalidRoute
 
 from . import errors, security
 from .config import Config
 from .db import close_db, get_db, init_db, missing_tables, upgrade_interview_slot_notes, user_tables
 
 
+class _SQLiteIdConverter(IntegerConverter):
+    """Keep URL IDs in the range that SQLite accepts as an integer."""
+
+    def to_python(self, value: str) -> int:
+        digits = value.lstrip("0") or "0"
+        if len(digits) > 19:
+            raise InvalidRoute()
+        number = super().to_python(digits)
+        if number > 2**63 - 1:
+            raise InvalidRoute()
+        return number
+
+
 def create_app(test_config: dict | None = None) -> Flask:
     app = Flask(__name__, instance_relative_config=True)
+    app.url_map.converters["int"] = _SQLiteIdConverter
     app.config.from_object(Config)
     if test_config is not None:
         app.config.from_mapping(test_config)
