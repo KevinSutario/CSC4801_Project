@@ -5,6 +5,7 @@
 - Python 3.12. The container is based on `python:3.12.11-slim-bookworm`.
 - Docker Engine with the Docker CLI for container use.
 - `pip` for Python package installation.
+- Git on the host when running the test gate outside Docker.
 
 The runtime versions are pinned in [`requirements.lock`](requirements.lock), including Flask 3.1.2, pytest 8.4.2, waitress 3.0.2, Werkzeug 3.1.8, and tzdata 2026.5. The Dockerfile installs the locked dependency list through `requirements.txt`.
 
@@ -81,7 +82,7 @@ Build the image from the repository root:
 docker build -t keystone .
 ```
 
-The image uses Python 3.12.11 slim Bookworm, installs the pinned runtime dependencies, and runs as an unprivileged `student` user. It exposes port 8080 and stores its database under `/app/data`.
+The image uses Python 3.12.11 slim Bookworm and runs as an unprivileged `student` user. It includes the pinned runtime and test packages plus Git for test fixtures. It exposes port 8080 and stores its database under `/app/data`.
 
 ## Docker Startup
 
@@ -122,6 +123,12 @@ python scripts/check.py
 ```
 
 This runs Ruff, the complete `tests/unit` suite, and the contract check. To run just the unit tests, use `python -m pytest tests/unit -q`. To list discovered tests, use `python -m pytest --collect-only -q`.
+
+Run the same gate inside a disposable container from the built image:
+
+```bash
+docker run --rm keystone python scripts/check.py --release
+```
 
 ## Troubleshooting
 
