@@ -17,6 +17,17 @@ def test_post_without_csrf_token_is_403(client):
     assert resp.status_code == 403
 
 
+@pytest.mark.parametrize("path", [
+    "/employer/slots", "/jobs/1/apply", "/candidate/resume", "/auth/logout",
+])
+def test_protected_post_requires_login_before_csrf(client, path):
+    assert client.post(path).status_code == 401
+
+
+def test_public_login_still_requires_csrf(client):
+    assert client.post("/auth/login").status_code == 403
+
+
 def test_post_with_correct_csrf_token_is_not_403(client):
     with client.session_transaction() as sess:
         sess["csrf"] = "known-token"
@@ -30,6 +41,14 @@ def test_post_with_wrong_csrf_token_is_403(client):
         sess["csrf"] = "right"
     resp = client.post("/", data={"csrf_token": "wrong"})
     assert resp.status_code == 403
+
+
+def test_csrf_rejects_non_ascii_token(client):
+    with client.session_transaction() as sess:
+        sess["csrf"] = "known-token"
+
+    response = client.post("/auth/login", data={"csrf_token": "malformé"})
+    assert response.status_code == 403
 
 
 def test_security_headers_present_on_404(client):
@@ -58,6 +77,11 @@ def test_security_headers_present_on_404(client):
 )
 def test_is_safe_next(target, expected):
     assert security.is_safe_next(target) is expected
+
+
+@pytest.mark.parametrize("character", ["\x00", "\t", "\r", "\n", "\x7f"])
+def test_safe_next_rejects_control_characters(character):
+    assert not security.is_safe_next(f"/candidate/{character}")
 
 
 def test_rate_limit_blocks_after_five_failures(app):
@@ -98,14 +122,12 @@ def test_load_user_sets_g_user_for_real_user(app):
             "SELECT id FROM users WHERE email = ?", ("me@example.com",)
         ).fetchone()["id"]
 
-    client = app.test_client()
-    with client.session_transaction() as sess:
-        sess["user_id"] = uid
     # Drive one request through load_user, then read g.user inside a request context.
     with app.test_request_context("/"):
         from flask import session as flask_session
 
         flask_session["user_id"] = uid
+        flask_session["login_token"] = security.create_login_session(uid)
         security.load_user()
         from flask import g
 

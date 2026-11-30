@@ -7,6 +7,7 @@ booked slot are rejected; booked slots are never shown as available.
 
 import pytest
 
+from app.db import get_db
 from app.errors import Conflict, Forbidden, NotFound, ValidationError
 from app.scheduling import slots as service
 
@@ -105,6 +106,24 @@ def test_invalid_slot_overlapping_own_slot(conn, make_employer):
     assert _count_slots(conn) == before
 
 
+def test_overlapping_slot_creation_has_one_winner(app, conn, make_employer, monkeypatch):
+    employer = make_employer()
+    args = (employer, "2030-01-07", "10:00", "10:30", "UTC")
+    transaction = service.transaction
+
+    def before_begin(connection, immediate=False):
+        monkeypatch.setattr(service, "transaction", transaction)
+        with app.app_context():
+            service.create_slot(get_db(), *args)
+        return transaction(connection, immediate=immediate)
+
+    monkeypatch.setattr(service, "transaction", before_begin)
+    with pytest.raises(ValidationError) as exc:
+        service.create_slot(conn, *args)
+    assert "start" in exc.value.errors
+    assert _count_slots(conn) == 1
+
+
 def test_overlap_with_other_employer_is_fine(conn, make_employer):
     emp_a = make_employer()
     emp_b = make_employer(email="emp-b@example.com")
@@ -145,6 +164,38 @@ def test_bad_date_error_shown_under_date_field(client, conn, make_employer, logi
     body = resp.data.decode()
     assert 'id="date-error"' in body          # the date box has an error
     assert 'id="start-error"' not in body     # the start box does not
+
+
+def test_invalid_timezone_keeps_existing_slot_visible(
+    client, conn, make_employer, login_as, csrf_post
+):
+    employer = make_employer()
+    service.create_slot(conn, employer, "2030-01-07", "10:00", "10:30", "Asia/Hong_Kong")
+    login_as(client, employer, "employer")
+
+    response = csrf_post(client, "/employer/slots", {
+        "date": "2030-01-08", "start": "10:00", "end": "10:30", "timezone": "Unknown/Zone",
+    })
+    assert response.status_code == 400
+    assert b"Choose a valid time zone." in response.data
+    assert b"Your slots (shown in Asia/Hong_Kong)" in response.data
+    assert _count_slots(conn) == 1
+
+
+@pytest.mark.parametrize(("date", "start", "end", "zone"), [
+    ("0001-01-01", "00:00", "00:30", "Asia/Hong_Kong"),
+    ("9999-12-31", "23:00", "23:30", "America/New_York"),
+])
+def test_slot_conversion_bounds_return_validation_error(
+    client, conn, make_employer, login_as, csrf_post, date, start, end, zone
+):
+    login_as(client, make_employer(), "employer")
+    response = csrf_post(client, "/employer/slots", {
+        "date": date, "start": start, "end": end, "timezone": zone,
+    })
+    assert response.status_code == 400
+    assert b'id="start-error"' in response.data
+    assert _count_slots(conn) == 0
 
 
 def test_employer_post_valid_slot_creates_and_stores_utc(client, conn, make_employer,

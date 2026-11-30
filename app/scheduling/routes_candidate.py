@@ -50,7 +50,7 @@ def _view_model(conn, application_id: int) -> dict:
         "eligible": booking_service.is_eligible(conn, candidate_id, application_id),
         "labels": LABELS,
         "badge_tones": _BADGE_TONES,
-        "utc_to_local": timeutil.utc_to_local,
+        "format_slot_range": timeutil.format_slot_range,
     }
 
 
@@ -77,7 +77,7 @@ def confirm_booking(application_id: int, slot_id: int):
     zone = _candidate_zone(conn, candidate_id)
     return render_template(
         "scheduling/confirm_booking.html", application=application, slot=slot,
-        zone=zone, utc_to_local=timeutil.utc_to_local,
+        zone=zone, format_slot_range=timeutil.format_slot_range,
     )
 
 

@@ -20,6 +20,7 @@ import pytest
 from app.db import now_iso
 from app.errors import Conflict, Forbidden, NotFound
 from app.scheduling import booking as service
+from app.scheduling import slots
 
 
 def _count_bookings(conn) -> int:
@@ -53,6 +54,29 @@ def world(conn, make_candidate, make_employer, make_job, make_application, make_
         "slot_past": make_slot(emp_a, "2020-01-07T02:00:00Z", "2020-01-07T02:30:00Z",
                                created_tz="UTC"),
     }
+
+
+def test_out_of_range_local_display_falls_back_to_utc(client, conn, world, login_as, csrf_post):
+    slot = slots.create_slot(conn, world["emp_a"], "9999-12-31", "23:00", "23:30", "UTC")
+    slots.create_slot(conn, world["emp_a"], "2030-01-09", "09:00", "09:30", "Asia/Hong_Kong")
+    conn.execute(
+        "UPDATE candidate_profiles SET timezone = 'Asia/Hong_Kong' WHERE user_id = ?",
+        (world["cand_a"],),
+    )
+    fallback = "Fri 31 Dec 9999, 23:00 – 23:30 (UTC)"
+    login_as(client, world["emp_a"], "employer")
+    response = client.get("/employer/slots")
+    assert response.status_code == 200 and fallback in response.get_data(as_text=True)
+
+    login_as(client, world["cand_a"], "candidate")
+    detail = f"/candidate/applications/{world['app_a']}"
+    confirmation = f"{detail}/book/{slot}"
+    for path in (detail, confirmation):
+        response = client.get(path)
+        assert response.status_code == 200 and fallback in response.get_data(as_text=True)
+    assert csrf_post(client, confirmation, {}).status_code == 302
+    response = client.get(detail)
+    assert response.status_code == 200 and fallback in response.get_data(as_text=True)
 
 
 def test_fp_sched_2_eligible_booking(client, conn, world, login_as, csrf_post):
@@ -293,19 +317,45 @@ def test_fp_sched_3_conflict_from_second_connection(app, world):
         ).fetchone()["n"] == 0
 
 
+@pytest.mark.parametrize("first", ["booking", "deletion"])
+def test_booking_and_slot_deletion_have_one_winner(conn, world, monkeypatch, first):
+    w = world
+    args = (conn, w["cand_a"], w["app_a"], w["slot_a"])
+    delete_args = (conn, w["emp_a"], w["slot_a"])
+    if first == "booking":
+        transaction = slots.transaction
+
+        def before_delete(connection, immediate=False):
+            service.book_slot(*args)
+            return transaction(connection, immediate=immediate)
+
+        monkeypatch.setattr(slots, "transaction", before_delete)
+        with pytest.raises(Conflict):
+            slots.delete_slot(*delete_args)
+        assert _count_bookings(conn) == 1
+    else:
+        transaction = service.transaction
+
+        def before_booking(connection, immediate=False):
+            if immediate:
+                slots.delete_slot(*delete_args)
+            return transaction(connection, immediate=immediate)
+
+        monkeypatch.setattr(service, "transaction", before_booking)
+        with pytest.raises(NotFound):
+            service.book_slot(*args)
+        assert _count_bookings(conn) == 0
+
+
 @pytest.mark.parametrize("contended_slot", ["same_slot", "other_slot"])
 def test_fp_sched_3_overlap_same_application_is_forbidden(app, monkeypatch, world,
                                                           contended_slot):
     """Regression (T17): a second overlapping request for the SAME application.
 
-    The race: the eligibility checks read the application before BEGIN
-    IMMEDIATE, so both requests see "no booking yet"; the other request commits
-    its booking (on slot_a) after that read but before this one enters the
-    transaction. Simulated by committing the other request's booking on a
-    second connection right before the real BEGIN IMMEDIATE runs, inside a
-    wrapper around booking.transaction. Whether this request aims at the same
-    slot the other request took, or a different one, the result must be
-    Forbidden (D14), never a 409 conflict, and never a booking.conflict audit.
+    A second connection commits its booking right before the first connection's
+    BEGIN IMMEDIATE. The waiting request must detect the application booking
+    and return Forbidden (D14), with no booking.conflict audit, whether it
+    targets the same or a different slot.
     """
     w = world
     aimed_slot = w["slot_a"] if contended_slot == "same_slot" else w["slot_c"]
@@ -313,11 +363,7 @@ def test_fp_sched_3_overlap_same_application_is_forbidden(app, monkeypatch, worl
     real_transaction = service.transaction
 
     def racing_transaction(conn, immediate=False):
-        # Runs when book_slot calls transaction(..., immediate=True): the
-        # eligibility checks have already passed on a stale snapshot; the
-        # other request commits here, just before BEGIN IMMEDIATE. Only that
-        # call is intercepted; later transactions (e.g. a conflict audit)
-        # pass through untouched.
+        # The other request commits before the booking transaction begins.
         if immediate:
             other = sqlite3.connect(app.config["DATABASE"], isolation_level=None)
             try:

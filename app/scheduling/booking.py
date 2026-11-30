@@ -4,9 +4,8 @@ A candidate may book a slot if and only if: they own the application; the slot
 belongs to the employer who owns the application's job (slots are employer-owned,
 D13, so any future unbooked slot of that employer qualifies); the application
 status is interviewing; the slot is in the future and unbooked; and the
-application has no booking yet. Eligibility failures raise before the
-transaction and write nothing. The slot-free check and the INSERT run inside
-BEGIN IMMEDIATE, with the unique index on slot_id as the backstop: the loser
+application has no booking yet. Eligibility and the INSERT run inside
+BEGIN IMMEDIATE, with the unique index on slot_id as the backstop. The loser
 of two racing bookings gets Conflict("Slot already booked") (FP-SCHED-3) and a
 booking.conflict audit row in a separate transaction after the rollback.
 """
@@ -57,54 +56,31 @@ def book_slot(conn: sqlite3.Connection, candidate_id: int, application_id: int,
     NotFound if the application or slot is missing. Forbidden if the application
     is another candidate's, or the status is not interviewing, or the application
     already has a booking, or the slot belongs to another employer, or the slot
-    is in the past. Conflict if the slot is already booked (checked inside
-    BEGIN IMMEDIATE, and again from sqlite3.IntegrityError on the INSERT,
-    FP-SCHED-3). The application-already-booked condition is re-checked inside
-    BEGIN IMMEDIATE too, so an overlapping second request for the same
-    application stays Forbidden (D14) instead of turning into a conflict.
+    is in the past. Conflict if the slot is already booked. All checks run
+    inside BEGIN IMMEDIATE to serialize against slot deletion and other bookings.
     No booking row is written on any failure; on Conflict a
     booking.conflict audit row is written in its own transaction after the
     rollback, and only the Conflict path is audited that way.
     """
-    # get_own_application: NotFound if missing, Forbidden if another candidate's.
-    application = get_own_application(conn, candidate_id, application_id)
-
-    slot = conn.execute(
-        "SELECT id, employer_id, starts_at FROM interview_slots WHERE id = ?",
-        (slot_id,),
-    ).fetchone()
-    if slot is None:
-        raise NotFound()
-
-    # The employer who owns the application's job (slots are employer-owned, D13).
-    employer = conn.execute(
-        "SELECT c.owner_id FROM jobs AS j JOIN companies AS c ON c.id = j.company_id"
-        " WHERE j.id = ?",
-        (application["job_id"],),
-    ).fetchone()
-
-    if application["status"] != "interviewing":
-        raise Forbidden()
-    if application["booking"] is not None:
-        raise Forbidden()
-    if employer is None or slot["employer_id"] != employer["owner_id"]:
-        raise Forbidden()
-    if slot["starts_at"] <= now_iso():
-        raise Forbidden()
-
-    # FP-SCHED-3: the re-checks and the INSERT all run inside BEGIN IMMEDIATE,
-    # so two racing bookings serialize and the second one sees the first.
-    # Re-check the application first: a booking committed by an overlapping
-    # request of the same application after the eligibility read must stay a
-    # Forbidden (D14), never a 409 conflict or a booking.conflict audit.
-    # The unique index on bookings.slot_id is the backstop for the slot race:
-    # an IntegrityError from the INSERT becomes the same Conflict.
     try:
         with transaction(conn, immediate=True):
-            already = conn.execute(
-                "SELECT 1 FROM bookings WHERE application_id = ?", (application_id,)
+            application = get_own_application(conn, candidate_id, application_id)
+            slot = conn.execute(
+                "SELECT employer_id, starts_at FROM interview_slots WHERE id = ?", (slot_id,)
             ).fetchone()
-            if already is not None:
+            if slot is None:
+                raise NotFound()
+
+            employer = conn.execute(
+                "SELECT c.owner_id FROM jobs AS j JOIN companies AS c ON c.id = j.company_id"
+                " WHERE j.id = ?",
+                (application["job_id"],),
+            ).fetchone()
+            if application["status"] != "interviewing" or application["booking"] is not None:
+                raise Forbidden()
+            if employer is None or slot["employer_id"] != employer["owner_id"]:
+                raise Forbidden()
+            if slot["starts_at"] <= now_iso():
                 raise Forbidden()
             booked = conn.execute(
                 "SELECT 1 FROM bookings WHERE slot_id = ?", (slot_id,)
@@ -118,6 +94,8 @@ def book_slot(conn: sqlite3.Connection, candidate_id: int, application_id: int,
                     (slot_id, application_id, now_iso()),
                 )
             except sqlite3.IntegrityError as exc:
+                if exc.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+                    raise
                 raise Conflict("Slot already booked") from exc
             booking_id = cursor.lastrowid
             audit.log_event(conn, candidate_id, "booking.create", "booking", booking_id,

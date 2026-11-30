@@ -5,17 +5,22 @@ only redirects to a `next` that passes is_safe_next. Passwords never reach a
 template context, a log, or the audit detail.
 """
 
-from flask import flash, g, redirect, render_template, request, session
+import sqlite3
+
+from flask import current_app, flash, g, redirect, render_template, request, session, url_for
 
 from app import audit
 from app.db import get_db, transaction
 from app.errors import ValidationError
 from app.security import (
+    create_login_session,
     is_login_blocked,
     is_safe_next,
     login_key,
+    login_required,
     record_failed_login,
     reset_login_failures,
+    revoke_login_session,
     rotate_csrf,
 )
 
@@ -28,9 +33,11 @@ _BAD_CREDS_MSG = "Email or password is wrong."
 
 def _sign_in(user: dict) -> None:
     """Start a fresh signed-in session for the given user dict."""
+    token = create_login_session(user["id"])
     session.clear()
     session["user_id"] = user["id"]
     session["role"] = user["role"]
+    session["login_token"] = token
     session.permanent = True
     rotate_csrf()
 
@@ -59,7 +66,12 @@ def register():
                 ),
                 400,
             )
-        _sign_in({"id": user_id, "role": role})
+        try:
+            _sign_in({"id": user_id, "role": role})
+        except sqlite3.DatabaseError:
+            current_app.logger.warning("Automatic sign-in after registration failed", exc_info=True)
+            flash("Your account was created. Sign in to continue.", "success")
+            return redirect(url_for("auth.login"))
         flash("Welcome to Keystone", "success")
         return redirect("/")
     return render_template("auth/register.html", errors={}, email="", role="candidate",
@@ -100,7 +112,9 @@ def login():
 
 
 @bp.route("/logout", methods=["POST"])
+@login_required
 def logout():
+    revoke_login_session()
     session.clear()
     flash("Signed out", "success")
     return redirect("/auth/login")

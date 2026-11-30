@@ -5,6 +5,7 @@
 - Python 3.12. The container is based on `python:3.12.11-slim-bookworm`.
 - Docker Engine with the Docker CLI for container use.
 - `pip` for Python package installation.
+- Git on the host when running the test gate outside Docker.
 
 The runtime versions are pinned in [`requirements.lock`](requirements.lock), including Flask 3.1.2, pytest 8.4.2, waitress 3.0.2, Werkzeug 3.1.8, and tzdata 2026.5. The Dockerfile installs the locked dependency list through `requirements.txt`.
 
@@ -44,8 +45,8 @@ The app reads environment variables directly; it does not automatically load `.e
 |---|---|---|
 | `SECRET_KEY` | A randomly generated key per process start | Flask session signing. Set a stable secret for sessions that should survive a restart. |
 | `DATABASE` | `<instance folder>/keystone.sqlite3` | SQLite database file path. |
-| `UPLOAD_DIR` | `<instance folder>/uploads` | Compatibility configuration; résumé content is plain text and this directory is not used for résumé uploads. |
-| `MAX_UPLOAD_MB` | `2` | Flask request body size limit in MiB. |
+| `UPLOAD_DIR` | `<instance folder>/uploads` | Directory where the app stores uploaded CV PDFs. The app user needs read and write access. |
+| `MAX_UPLOAD_MB` | `2` | Limit in MiB for PDF file content and the full Flask request body, including form overhead. |
 | `SESSION_COOKIE_SECURE` | Disabled unless set to `1` | Enable the Secure cookie attribute when served over HTTPS. |
 | `PORT` | `8080` for `wsgi.py` | Waitress listening port in the container/WSGI entry point. Flask’s local development server uses its own default unless `--port` is passed. |
 
@@ -59,7 +60,7 @@ There is no separate migration system. The schema is created by `flask --app app
 python -m flask --app app init-db
 ```
 
-The command is safe to run again on an already initialized database. The default local database is stored under Flask’s `instance/` directory. To use a different location, set `DATABASE` before running Flask or the seed script.
+The command is safe to run again on an already initialized database. On startup, Phase 5 and later databases receive any missing CV metadata table, interview-note field, and server-side login session table. The upgrade preserves existing rows. Users with a cookie from before the session upgrade sign in again. The default local database is stored in Flask’s `instance/` directory. Set `DATABASE` before running Flask or the seed script to use a different location.
 
 ## Demo Data and Reset Command
 
@@ -69,7 +70,7 @@ Seed or reset the configured local database with:
 python scripts/seed.py --reset
 ```
 
-This deletes the configured SQLite database file, recreates its schema, and inserts fictional demo data: five accounts, three jobs, applications in all four statuses, match-score examples, and future unbooked slots. All demo accounts use `DemoPassw0rd!`; the credentials are local/demo-only and must not be reused for real accounts. See [README.md](README.md#demo-accounts) for account roles and profiles.
+This deletes the configured SQLite database file, recreates its schema, and inserts fictional demo data with five accounts, three jobs, applications in all four statuses, match-score examples, and future unbooked slots. Mei Lin's demo profile includes a plain-text résumé and a sample CV PDF stored in `UPLOAD_DIR`. All demo accounts use the local demo-only password `DemoPassw0rd!`. See [README.md](README.md#demo-accounts) for account roles and profiles.
 
 Running `python scripts/seed.py` without `--reset` adds demo data only to an empty database and refuses to duplicate existing data.
 
@@ -81,7 +82,7 @@ Build the image from the repository root:
 docker build -t keystone .
 ```
 
-The image uses Python 3.12.11 slim Bookworm, installs the pinned runtime dependencies, and runs as an unprivileged `student` user. It exposes port 8080 and stores its database under `/app/data`.
+The image uses Python 3.12.11 slim Bookworm and runs as an unprivileged `student` user. It includes the pinned runtime and test packages plus Git for test fixtures. It exposes port 8080 and stores its database under `/app/data`.
 
 ## Docker Startup
 
@@ -96,6 +97,8 @@ On first start, `wsgi.py` creates the database and schema, seeds demo accounts i
 ```bash
 docker run --name keystone -p 8080:8080 -v keystone-data:/app/data keystone
 ```
+
+The volume persists the SQLite database and the CV PDFs under `/app/data/uploads`.
 
 With that named volume, reset and reseed the container’s database with `docker exec keystone python scripts/seed.py --reset`. Stop the persistent container with `docker stop keystone`; remove it with `docker rm keystone` when no longer needed.
 
@@ -120,6 +123,12 @@ python scripts/check.py
 ```
 
 This runs Ruff, the complete `tests/unit` suite, and the contract check. To run just the unit tests, use `python -m pytest tests/unit -q`. To list discovered tests, use `python -m pytest --collect-only -q`.
+
+Run the same gate inside a disposable container from the built image:
+
+```bash
+docker run --rm keystone python scripts/check.py --release
+```
 
 ## Troubleshooting
 

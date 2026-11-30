@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Keystone is a locally runnable recruiting platform for candidates and employers. Candidates manage a profile and private plain-text résumé, receive skill-based job recommendations, apply, and book interview slots. Employers manage a company profile and job postings, review applicants, and offer interview availability. The matching score supports decisions; people make them.
+Keystone is a locally runnable recruiting platform for candidates and employers. Candidates manage a profile, a private plain-text résumé, and an optional CV PDF. They receive skill-based job recommendations, apply, and book interview slots. Employers manage a company profile and job postings, review applicants, and offer interview availability. The matching score supports decisions people make.
 
 ## Team Members
 
@@ -31,7 +31,7 @@ These fictional accounts are for local demonstration only. They all use the demo
 
 | Email | Role | Demo profile |
 |---|---|---|
-| `meilin@demo.keystone` | Candidate | Python and SQL; résumé included |
+| `meilin@demo.keystone` | Candidate | Python and SQL, text résumé, and sample CV PDF |
 | `arjun@demo.keystone` | Candidate | Python |
 | `sofia@demo.keystone` | Candidate | Rust |
 | `daniel@demo.keystone` | Employer | Harbourline Logistics |
@@ -99,6 +99,6 @@ The test names below were checked against `python -m pytest --collect-only -q`. 
 
 - Login rate limiting is held in process memory, so separate application processes do not share its counters.
 - If `SECRET_KEY` is omitted, the app generates a key at startup; signed-in sessions therefore stop working after a restart.
-- Résumés are plain text and private to their owning candidate; file upload and PDF extraction are not implemented.
+- Matching uses profile skills. It does not extract text or skills from uploaded CVs.
 - Optional AI recommendations or explanations are not implemented.
 - The Docker example stores its SQLite database inside the container. Use a mounted data directory if data must persist after removing the container.
