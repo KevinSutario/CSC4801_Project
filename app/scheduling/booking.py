@@ -18,6 +18,10 @@ from app.db import now_iso, transaction
 from app.errors import Conflict, Forbidden, NotFound
 
 
+class StaleBookingConfirmation(Forbidden):
+    """The browser confirmation no longer identifies the reviewed start time."""
+
+
 def is_eligible(conn: sqlite3.Connection, candidate_id: int, application_id: int) -> bool:
     """True only if the application is the candidate's, interviewing and unbooked.
 
@@ -50,14 +54,16 @@ def list_bookable_slots(conn: sqlite3.Connection, candidate_id: int,
 
 
 def book_slot(conn: sqlite3.Connection, candidate_id: int, application_id: int,
-              slot_id: int) -> int:
+              slot_id: int, *, expected_starts_at: str | None = None) -> int:
     """Book a slot for the application. Returns the booking id.
 
     NotFound if the application or slot is missing. Forbidden if the application
     is another candidate's, or the status is not interviewing, or the application
     already has a booking, or the slot belongs to another employer, or the slot
-    is in the past. Conflict if the slot is already booked. All checks run
-    inside BEGIN IMMEDIATE to serialize against slot deletion and other bookings.
+    is in the past. After those checks, StaleBookingConfirmation if the browser
+    submitted no reviewed start or it differs from the slot's current start.
+    Internal callers may omit expected_starts_at. Conflict if the slot is booked.
+    All checks run inside BEGIN IMMEDIATE to serialize against other slot writes.
     No booking row is written on any failure; on Conflict a
     booking.conflict audit row is written in its own transaction after the
     rollback, and only the Conflict path is audited that way.
@@ -82,6 +88,8 @@ def book_slot(conn: sqlite3.Connection, candidate_id: int, application_id: int,
                 raise Forbidden()
             if slot["starts_at"] <= now_iso():
                 raise Forbidden()
+            if expected_starts_at is not None and slot["starts_at"] != expected_starts_at:
+                raise StaleBookingConfirmation()
             booked = conn.execute(
                 "SELECT 1 FROM bookings WHERE slot_id = ?", (slot_id,)
             ).fetchone()

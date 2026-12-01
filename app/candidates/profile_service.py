@@ -6,7 +6,7 @@ from zoneinfo import available_timezones
 from app import audit
 from app.db import now_iso, transaction
 from app.errors import ValidationError
-from app.skills import get_or_create_skill_ids, parse_skill_list
+from app.skills import get_or_create_skill_ids, parse_skill_list, validate_skill_lengths
 
 
 def get_profile(conn: sqlite3.Connection, candidate_id: int) -> dict:
@@ -71,7 +71,7 @@ def save_profile(
         errors["summary"] = "Summary must be 2000 characters or fewer."
     if timezone not in available_timezones():
         errors["timezone"] = "Choose a valid time zone."
-    if len(skills) > 30 or any(not 1 <= len(skill) <= 40 for skill in skills):
+    if len(skills) > 30 or not validate_skill_lengths(skills):
         errors["skills_text"] = "Enter up to 30 skills, each 1 to 40 characters."
     if errors:
         raise ValidationError(errors)

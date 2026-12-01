@@ -37,6 +37,14 @@
               {% for s in statuses %}{% if s != a.status %}{{ link_button(labels[s], "/employer/applications/" ~ a.application_id ~ "/status?to=" ~ s) }}{% endif %}{% endfor %}
             </td>
           </tr>
+          {% if cover_notes.get(a.application_id) %}
+          <tr>
+            <td colspan="9">
+              <p><strong>Cover note</strong></p>
+              <p class="cover-note">{{ cover_notes[a.application_id] }}</p>
+            </td>
+          </tr>
+          {% endif %}
         {% endfor %}
       </tbody>
     </table>

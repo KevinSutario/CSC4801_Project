@@ -32,6 +32,16 @@ def applicants(job_id: int):
     except Forbidden:
         abort(403)
     cv_candidate_ids = review_service.candidates_with_resume_file(conn, job_id)
+    # B10 (audit #51): the apply confirmation promises the cover note is shared;
+    # fetch it here (the list_applicants dict stays frozen, 07-CONTRACTS/D11).
+    cover_notes = {
+        row["id"]: row["cover_note"]
+        for row in conn.execute(
+            "SELECT id, cover_note FROM applications WHERE job_id = ?",
+            (job_id,),
+        )
+        if row["cover_note"]
+    }
     interview_notes = {
         row["application_id"]: row["interview_note"]
         for row in conn.execute(
@@ -46,6 +56,7 @@ def applicants(job_id: int):
         "applications/applicants.html", job_id=job_id, applicants=rows,
         labels=LABELS, badge_tones=_BADGE_TONES, statuses=STATUSES,
         cv_candidate_ids=cv_candidate_ids, interview_notes=interview_notes,
+        cover_notes=cover_notes,
     )
 
 

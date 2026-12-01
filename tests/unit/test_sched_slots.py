@@ -246,6 +246,32 @@ def test_employer_slot_expires_at_its_start_time(
         assert f'action="/employer/slots/{booked_slot_id}/delete"'.encode() not in response.data
 
 
+def test_slot_start_expiring_during_write_lock_is_rejected(conn, make_employer, monkeypatch):
+    """B10 (#46): the future check runs inside BEGIN IMMEDIATE, after the write
+    lock is acquired. A slot whose start passes while the request waits on
+    another writer is rejected with the ordinary past-start error, not saved as
+    an already-expired slot."""
+    employer = make_employer()
+    clock = {"now": "2030-01-07T09:59:58Z"}
+    monkeypatch.setattr(service, "now_iso", lambda: clock["now"])
+    real_transaction = service.transaction
+
+    def after_lock_acquired(connection, immediate=False):
+        # The lock is only acquired now: another connection held it past the
+        # slot's start, so the commit-time clock is past the start.
+        clock["now"] = "2030-01-07T10:00:05Z"
+        return real_transaction(connection, immediate=immediate)
+
+    monkeypatch.setattr(service, "transaction", after_lock_acquired)
+    with pytest.raises(ValidationError) as exc:
+        service.create_slot(conn, employer, "2030-01-07", "10:00", "10:30", "UTC")
+    assert "start" in exc.value.errors
+    assert _count_slots(conn) == 0
+    assert conn.execute(
+        "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'slot.create'"
+    ).fetchone()["n"] == 0
+
+
 @pytest.mark.parametrize(("zone", "starts_at", "ends_at"), [
     ("UTC", "2035-04-08T23:45:00Z", "2035-04-09T00:15:00Z"),
     ("Asia/Hong_Kong", "2035-04-08T15:45:00Z", "2035-04-08T16:15:00Z"),
