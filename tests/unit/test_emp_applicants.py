@@ -137,6 +137,76 @@ def test_list_applicants_fixed_query_count(
     assert len(selects) <= 5
 
 
+def test_employer_can_read_submitted_cover_note(
+    conn, client, make_employer, make_company, make_candidate, make_application,
+    login_as, csrf_post,
+):
+    """B10 (#51): the apply confirmation promises the cover note is shared, so
+    the job owner can read it on the applicants page. Plain text only (escaped,
+    FP-SEC-3); an empty note renders as absent; another employer gets 403."""
+    emp_a, jid = _job_with_skills(conn, make_employer, make_company)
+    emp_b = make_employer(email="empb@example.com")
+    make_company(emp_b, name="Rival Co")
+    note = "Please ask me about the fleet migration project CN-7Q91."
+    with_note = make_candidate(email="withnote@example.com", name="Has Note",
+                               skills=("python", "sql"))
+    without = make_candidate(email="nonote@example.com", name="No Note",
+                             skills=("python",))
+    csrf = {}
+
+    def _apply(candidate_id):
+        login_as(client, candidate_id, "candidate")
+        with client.session_transaction() as sess:
+            csrf["token"] = sess["csrf"]
+        return csrf_post(client, f"/jobs/{jid}/apply",
+                         {"cover_note": note if candidate_id == with_note else ""})
+
+    assert _apply(with_note).status_code == 302
+    assert _apply(without).status_code == 302
+    app_with = conn.execute(
+        "SELECT id FROM applications WHERE candidate_id = ?", (with_note,)
+    ).fetchone()["id"]
+    assert conn.execute(
+        "SELECT cover_note FROM applications WHERE id = ?", (app_with,)
+    ).fetchone()["cover_note"] == note
+
+    # The owner sees the note verbatim on the applicants page.
+    login_as(client, emp_a, "employer")
+    resp = client.get(f"/employer/jobs/{jid}/applicants")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert note in body
+    assert "Cover note" in body
+    assert body.count("Cover note") == 1        # the empty note renders as absent
+
+    # Another employer still gets 403 and never sees the note.
+    login_as(client, emp_b, "employer")
+    resp = client.get(f"/employer/jobs/{jid}/applicants")
+    assert resp.status_code == 403
+    assert note not in resp.get_data(as_text=True)
+
+
+def test_cover_note_is_escaped_on_the_applicants_page(
+    conn, client, make_employer, make_company, make_candidate, make_application,
+    login_as,
+):
+    """B10 (#51) / FP-SEC-3: a note containing HTML is escaped on the employer's
+    applicants page."""
+    emp, jid = _job_with_skills(conn, make_employer, make_company)
+    cand = make_candidate(skills=("python", "sql"))
+    app_id = make_application(cand, jid)
+    conn.execute(
+        "UPDATE applications SET cover_note = ? WHERE id = ?",
+        ("<script>alert(1)</script>", app_id),
+    )
+    login_as(client, emp, "employer")
+    resp = client.get(f"/employer/jobs/{jid}/applicants")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "<script>alert(1)</script>" not in body
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in body
+
+
 _VALID_PDF = b"%PDF-1.4\napplicant demo CV\n%%EOF\n"
 
 

@@ -395,6 +395,70 @@ def test_fp_sched_3_overlap_same_application_is_forbidden(app, monkeypatch, worl
         ).fetchone()["n"] == 0
 
 
+def test_stale_confirmation_for_replaced_slot_is_rejected(
+    client, conn, make_candidate, make_employer, make_job, make_application, make_slot,
+    login_as, csrf_post,
+):
+    """B10 (#47): the confirm form binds the starts_at the candidate saw. When
+    the employer deletes the slot and a replacement reuses its id, the stale
+    POST is refused and the candidate re-chooses; a fresh confirmation for the
+    replacement's real start books it."""
+    emp = make_employer()
+    job = make_job(emp)
+    cand = make_candidate()
+    app_id = make_application(cand, job, status="interviewing")
+    old_slot = make_slot(emp, "2030-01-07T02:00:00Z", "2030-01-07T02:30:00Z")
+    login_as(client, cand, "candidate")
+    confirm = f"/candidate/applications/{app_id}/book/{old_slot}"
+    assert client.get(confirm).status_code == 200
+
+    # The employer replaces the slot; INTEGER PRIMARY KEY reuses the freed id.
+    slots.delete_slot(conn, emp, old_slot)
+    replacement = slots.create_slot(conn, emp, "2030-01-07", "12:00", "12:30", "UTC")
+    assert replacement == old_slot
+
+    stale = csrf_post(client, confirm, {"starts_at": "2030-01-07T02:00:00Z"})
+    assert stale.status_code == 403
+    assert b"has changed" in stale.data
+    assert _count_bookings(conn) == 0
+    assert conn.execute(
+        "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'booking.create'"
+    ).fetchone()["n"] == 0
+
+    fresh = csrf_post(client, confirm, {"starts_at": "2030-01-07T12:00:00Z"})
+    assert fresh.status_code == 302
+    row = conn.execute("SELECT slot_id, application_id FROM bookings").fetchone()
+    assert row["slot_id"] == replacement
+    assert row["application_id"] == app_id
+
+
+@pytest.mark.parametrize("status", ["pending", "rejected", "accepted"])
+def test_confirmation_get_withholds_form_when_not_eligible(
+    client, conn, world, login_as, status,
+):
+    """B10 (#48): once the application leaves Interviewing, a fresh GET of the
+    confirmation URL must not offer the booking form (403, like the POST)."""
+    w = world
+    conn.execute("UPDATE applications SET status = ? WHERE id = ?", (status, w["app_a"]))
+    login_as(client, w["cand_a"], "candidate")
+    resp = client.get(f"/candidate/applications/{w['app_a']}/book/{w['slot_a']}")
+    assert resp.status_code == 403
+    assert b"Confirm booking" not in resp.data
+
+
+def test_confirmation_get_withholds_form_when_already_booked(
+    client, conn, world, make_booking, login_as,
+):
+    """B10 (#48): an application that already has a booking gets no second
+    confirmation form either."""
+    w = world
+    make_booking(w["app_a"], w["slot_c"])
+    login_as(client, w["cand_a"], "candidate")
+    resp = client.get(f"/candidate/applications/{w['app_a']}/book/{w['slot_a']}")
+    assert resp.status_code == 403
+    assert b"Confirm booking" not in resp.data
+
+
 def test_fp_sched_3_same_candidate_twice_is_forbidden_not_conflict(conn, world, make_booking):
     """The same application re-POSTing after booking is Forbidden (D14,
     FP-SCHED-2 no-existing-booking), not the FP-SCHED-3 conflict — even though

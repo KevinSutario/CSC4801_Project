@@ -53,12 +53,15 @@ def create_slot(conn: sqlite3.Connection, employer_id: int, date_str: str, start
             errors["end"] = "End must be after start."
         elif (timeutil.parse_iso(ends_at) - timeutil.parse_iso(starts_at)).total_seconds() != 1800:
             errors["end"] = "A slot must be exactly 30 minutes."
-        elif starts_at <= now_iso():
-            errors["start"] = "Start must be in the future."
     if errors:
         raise ValidationError(errors)
 
     with transaction(conn, immediate=True):
+        # The future check runs after the write lock is acquired (B10, audit
+        # #46): if another writer held the lock past the slot's start, the
+        # commit-time clock rejects the slot instead of saving it expired.
+        if starts_at <= now_iso():
+            raise ValidationError({"start": "Start must be in the future."})
         overlap = conn.execute(
             "SELECT 1 FROM interview_slots WHERE employer_id = ? AND starts_at < ?"
             " AND ends_at > ?",

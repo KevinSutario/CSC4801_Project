@@ -10,7 +10,7 @@ import sqlite3
 from app import audit
 from app.db import now_iso, transaction
 from app.errors import Conflict, Forbidden, NotFound, ValidationError
-from app.skills import get_or_create_skill_ids, parse_skill_list
+from app.skills import get_or_create_skill_ids, parse_skill_list, validate_skill_lengths
 
 EMPLOYMENT_TYPES: tuple[str, ...] = ("full-time", "part-time", "contract", "internship")
 
@@ -69,6 +69,8 @@ def _validate(title, description, location, employment_type, salary_min, salary_
     clean["skills"] = parse_skill_list(skills_text or "")
     if len(clean["skills"]) > _SKILLS_MAX:
         errors["skills"] = f"At most {_SKILLS_MAX} skills."
+    elif not validate_skill_lengths(clean["skills"]):
+        errors["skills"] = "Each skill must be 1 to 40 characters."
 
     return clean, errors
 
@@ -118,13 +120,19 @@ def create_job(conn: sqlite3.Connection, employer_id: int, title: str, descripti
 def update_job(conn: sqlite3.Connection, employer_id: int, job_id: int, title: str,
                description: str, location: str, employment_type: str, salary_min: str,
                salary_max: str, skills_text: str) -> None:
-    """Update the employer's own job. Forbidden/NotFound via get_owned_job."""
-    get_owned_job(conn, employer_id, job_id)
+    """Update the employer's own job. Forbidden/NotFound via get_owned_job.
+
+    The ownership read and the UPDATE run inside one BEGIN IMMEDIATE transaction
+    (B10, audit #49), so a delete that commits while the edit waits on the write
+    lock turns the edit into the ordinary stale edit (NotFound, no audit row)
+    instead of a phantom job.update or a job_skills FOREIGN KEY 500.
+    """
     clean, errors = _validate(title, description, location, employment_type,
                               salary_min, salary_max, skills_text)
     if errors:
         raise ValidationError(errors)
-    with transaction(conn):
+    with transaction(conn, immediate=True):
+        get_owned_job(conn, employer_id, job_id)
         conn.execute(
             "UPDATE jobs SET title=?, description=?, location=?, employment_type=?,"
             " salary_min=?, salary_max=?, updated_at=? WHERE id=?",

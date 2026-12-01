@@ -50,13 +50,16 @@ def list_bookable_slots(conn: sqlite3.Connection, candidate_id: int,
 
 
 def book_slot(conn: sqlite3.Connection, candidate_id: int, application_id: int,
-              slot_id: int) -> int:
+              slot_id: int, *, expected_starts_at: str | None = None) -> int:
     """Book a slot for the application. Returns the booking id.
 
     NotFound if the application or slot is missing. Forbidden if the application
     is another candidate's, or the status is not interviewing, or the application
     already has a booking, or the slot belongs to another employer, or the slot
-    is in the past. Conflict if the slot is already booked. All checks run
+    is in the past, or the slot's start no longer matches the starts_at the
+    candidate confirmed (expected_starts_at, B10 audit #47 — slot ids are reused
+    after delete+recreate, so the confirmation binds to the reviewed time, not
+    the bare id). Conflict if the slot is already booked. All checks run
     inside BEGIN IMMEDIATE to serialize against slot deletion and other bookings.
     No booking row is written on any failure; on Conflict a
     booking.conflict audit row is written in its own transaction after the
@@ -70,6 +73,8 @@ def book_slot(conn: sqlite3.Connection, candidate_id: int, application_id: int,
             ).fetchone()
             if slot is None:
                 raise NotFound()
+            if expected_starts_at is not None and slot["starts_at"] != expected_starts_at:
+                raise Forbidden()
 
             employer = conn.execute(
                 "SELECT c.owner_id FROM jobs AS j JOIN companies AS c ON c.id = j.company_id"
