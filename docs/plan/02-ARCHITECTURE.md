@@ -96,8 +96,15 @@ skills field "Python, SQL"  -> normalise_skill() each -> replace candidate_skill
 resume form (textarea) -> candidates.service.save_resume -> upsert resumes (owner_id, body)
 resume view GET /candidates/<id>/resume -> get_resume_for_viewer(viewer_id, candidate_id)
   -> owner sees their text (escaped); anyone else 403
+CV upload POST /candidate/resume/file -> resume_service.save_resume_file
+  -> validate (.pdf + application/pdf + %PDF- + size) -> write to UPLOAD_DIR (server-generated name)
+     + upsert resume_files
+CV view GET /candidates/<id>/resume/file -> get_resume_file_for_viewer -> owner streams PDF; else 403
 ```
-The resume is raw text, one per candidate, owner-only. No file is ever written to disk.
+The text resume is raw text, one per candidate, owner-only. In addition a candidate may upload one
+optional PDF CV (D23): the file is written to disk under `UPLOAD_DIR` with a server-generated name
+and `resume_files` metadata, readable only by its owner through the direct link, and by the employer
+who owns the applied-to job through `GET /employer/applications/<id>/resume` (ungraded).
 
 ### Jobs and company (FP-EMP-1, FP-EMP-2)
 ```

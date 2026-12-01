@@ -54,14 +54,27 @@ marks. This file is the spec, and it doubles as the checklist every reviewer use
 
 ## Resumes
 
-- A resume is raw text, one per candidate, private to its owner (FP-CAN-1). No file is ever
-  uploaded or stored on disk.
+- A resume is raw text, one per candidate, private to its owner (FP-CAN-1).
 - Only the owner may read it; any other candidate or employer gets 403 through
   `get_resume_for_viewer`. Rendered escaped by Jinja autoescape (FP-SEC-3).
+- A candidate may also upload one optional PDF CV (D23, Phase 6). It is validated (`.pdf`
+  extension + `application/pdf` content type + `%PDF-` magic bytes + size ≤ `MAX_UPLOAD_MB`) and
+  written to disk under `UPLOAD_DIR` with a **server-generated** random name (never the
+  user-supplied filename, so the path cannot be traversed; `_resume_file_path` re-checks the
+  resolved path stays inside `UPLOAD_DIR`). Metadata lives in `resume_files`.
+- The CV is private to its owner: the direct link `GET /candidates/<id>/resume/file` returns 403 for
+  anyone but the owner (`get_resume_file_for_viewer`, ownership checked before existence). The
+  employer who owns the applied-to job may stream an applicant's CV through
+  `GET /employer/applications/<id>/resume` (`resolve_applicant_resume`); no other employer or
+  candidate can (ungraded, encouraged).
 
 ## Data privacy
 
-- A resume is private to its owner only. No employer or other candidate may read it.
+- The text resume is private to its owner only. No employer or other candidate may read it.
+- The optional PDF CV is owner-only through its direct link; additionally, the employer who owns a
+  job may view the CV of a candidate who applied to that job (D23, ungraded). No other employer or
+  candidate can. (See B6 open question: whether this employer view is consistent with FP-CAN-1's
+  "any employer MUST receive 403" for resume contents is a decision for P1/P2 + the TAs.)
 - Employers see applicants only for their own jobs.
 - The audit log never stores passwords, tokens or file contents.
 - Demo data uses fake people and companies only.
@@ -75,7 +88,9 @@ marks. This file is the spec, and it doubles as the checklist every reviewer use
    Try an id that belongs to another user.
 5. All SQL uses `?` placeholders. Search the diff for `f"`, `.format(`, `%` and `+` near `execute`.
 6. No `|safe`, `Markup(` or `autoescape false` on anything a user typed.
-7. No file is ever written from user input. Resumes are raw text, owner-only, rendered escaped.
+7. Text resumes are raw text, owner-only, rendered escaped. The optional PDF CV is written to disk
+   only under `UPLOAD_DIR` with a server-generated name, validated (extension + content type +
+   `%PDF-` magic + size cap), and served owner-only (and to the employer of the applied-to job, D23).
 8. Redirects use `url_for`, or a `next` value that passes the safe-redirect check.
 9. No secret, password, token or traceback appears in logs, flash messages, audit detail or HTML.
 10. Error responses use the error templates, with the right status code.
