@@ -91,26 +91,20 @@ def confirm_booking(application_id: int, slot_id: int):
 def book(application_id: int, slot_id: int):
     conn = get_db()
     candidate_id = g.user["id"]
-    expected_starts_at = request.form.get("starts_at", "").strip() or None
+    expected_starts_at = request.form.get("starts_at", "").strip()
     try:
         booking_service.book_slot(conn, candidate_id, application_id, slot_id,
                                   expected_starts_at=expected_starts_at)
     except Conflict as exc:
         model = _view_model(conn, application_id)
         return render_template("scheduling/book.html", message=exc.message, **model), 409
-    except Forbidden:
+    except Forbidden as exc:
         model = _view_model(conn, application_id)
-        # The confirmation bound the starts_at the candidate reviewed (B10,
-        # audit #47); if the slot was replaced, say so instead of the generic
-        # refusal so the candidate knows to re-choose.
-        slot = conn.execute(
-            "SELECT starts_at FROM interview_slots WHERE id = ?", (slot_id,)
-        ).fetchone()
-        if (expected_starts_at is not None and slot is not None
-                and slot["starts_at"] != expected_starts_at):
-            message = "The chosen time has changed. Please pick a slot again."
-        else:
-            message = "Booking is not available for this application."
+        message = "Booking is not available for this application."
+        if isinstance(exc, booking_service.StaleBookingConfirmation):
+            message = (
+                "The confirmation expired or the chosen time has changed. Please pick a slot again."
+            )
         return render_template("scheduling/book.html", message=message, **model), 403
     flash("Interview booked", "success")
     return redirect(f"/candidate/applications/{application_id}")
