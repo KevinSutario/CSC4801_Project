@@ -339,10 +339,14 @@ def is_eligible(conn: Conn, candidate_id: int, application_id: int) -> bool
     # candidate's), then returns True only if status is interviewing and it has no booking yet
 def list_bookable_slots(conn: Conn, candidate_id: int, application_id: int) -> list[dict]
     # future, unbooked slots of the employer who owns the application's job; start ascending
-def book_slot(conn: Conn, candidate_id: int, application_id: int, slot_id: int) -> int
+def book_slot(conn: Conn, candidate_id: int, application_id: int, slot_id: int, *,
+              expected_starts_at: str | None = None) -> int
     # NotFound: application or slot missing. Forbidden: application is another candidate's, or
     # status is not interviewing, or the application already has a booking, or the slot belongs
-    # to another employer, or the slot is in the past. Conflict("Slot already booked"): slot
+    # to another employer, or the slot is in the past. The browser booking POST supplies the
+    # reviewed UTC start. After eligibility and ownership checks, a missing or changed reviewed
+    # start is refused with StaleBookingConfirmation (a Forbidden subtype). Internal callers
+    # may omit expected_starts_at. Conflict("Slot already booked"): slot
     # already booked (checked inside BEGIN IMMEDIATE, and again from sqlite3.IntegrityError).
     # No booking row is written on any failure; on Conflict a booking.conflict audit row is
     # written in a separate transaction after the rollback (D14).
