@@ -102,7 +102,9 @@ def book(application_id: int, slot_id: int):
         model = _view_model(conn, application_id)
         message = "Booking is not available for this application."
         if isinstance(exc, booking_service.StaleBookingConfirmation):
-            message = "The confirmation expired or the chosen time has changed. Please pick a slot again."
+            message = (
+                "The confirmation expired or the chosen time has changed. Please pick a slot again."
+            )
         return render_template("scheduling/book.html", message=message, **model), 403
     flash("Interview booked", "success")
     return redirect(f"/candidate/applications/{application_id}")
