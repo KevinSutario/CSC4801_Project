@@ -95,7 +95,7 @@ def delete_slot(conn: sqlite3.Connection, employer_id: int, slot_id: int) -> Non
 
 
 def list_slots_for_employer(conn: sqlite3.Connection, employer_id: int) -> list[dict]:
-    """The employer's slots with notes and booked candidate details, start ascending."""
+    """List the employer's slots with expiry, notes, and booking details, start ascending."""
     rows = conn.execute(
         "SELECT s.id, s.starts_at, s.ends_at, s.created_tz, s.created_at, s.interview_note,"
         " (b.id IS NOT NULL) AS booked, u.display_name AS candidate_name,"
@@ -107,9 +107,11 @@ def list_slots_for_employer(conn: sqlite3.Connection, employer_id: int) -> list[
         " WHERE s.employer_id = ? ORDER BY s.starts_at ASC, s.id ASC",
         (employer_id,),
     ).fetchall()
+    current_time = now_iso()
     result = []
     for row in rows:
         slot = dict(row)
         slot["booked"] = bool(slot["booked"])
+        slot["expired"] = slot["starts_at"] <= current_time
         result.append(slot)
     return result
