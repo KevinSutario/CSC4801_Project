@@ -127,12 +127,12 @@ def update_job(conn: sqlite3.Connection, employer_id: int, job_id: int, title: s
     lock turns the edit into the ordinary stale edit (NotFound, no audit row)
     instead of a phantom job.update or a job_skills FOREIGN KEY 500.
     """
-    clean, errors = _validate(title, description, location, employment_type,
-                              salary_min, salary_max, skills_text)
-    if errors:
-        raise ValidationError(errors)
     with transaction(conn, immediate=True):
         get_owned_job(conn, employer_id, job_id)
+        clean, errors = _validate(title, description, location, employment_type,
+                                  salary_min, salary_max, skills_text)
+        if errors:
+            raise ValidationError(errors)
         conn.execute(
             "UPDATE jobs SET title=?, description=?, location=?, employment_type=?,"
             " salary_min=?, salary_max=?, updated_at=? WHERE id=?",

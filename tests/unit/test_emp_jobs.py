@@ -103,6 +103,32 @@ def test_get_owned_job_missing_is_404(conn, make_employer, make_company):
         service.get_owned_job(conn, emp, 999999)
 
 
+@pytest.mark.parametrize(
+    ("target", "expected_error"),
+    [("missing", NotFound), ("foreign", Forbidden), ("owned", ValidationError)],
+)
+def test_invalid_job_edit_preserves_ownership_errors(
+    conn, make_employer, make_company, target, expected_error,
+):
+    owner = _mk_employer_with_company(conn, make_employer, make_company)
+    job_id = service.create_job(conn, owner, "Original", "Description", "", "full-time",
+                                "", "", "python")
+    editor = make_employer(email="editor@example.com") if target == "foreign" else owner
+    target_id = job_id + 1 if target == "missing" else job_id
+
+    with pytest.raises(expected_error) as exc:
+        service.update_job(conn, editor, target_id, "", "Description", "", "full-time",
+                           "", "", "")
+
+    if target == "owned":
+        assert "title" in exc.value.errors
+    job = service.get_job(conn, job_id)
+    assert (job["title"], job["skills"]) == ("Original", ["python"])
+    assert conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'job.update'"
+    ).fetchone()[0] == 0
+
+
 def test_list_jobs_includes_every_job_and_skills(conn, make_employer, make_company):
     emp = _mk_employer_with_company(conn, make_employer, make_company)
     service.create_job(conn, emp, "J1", "D", "", "full-time", "", "", "python,sql")
