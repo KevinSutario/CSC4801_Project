@@ -78,6 +78,15 @@ def format_slot_range(starts_at: str, ends_at: str, tz_name: str) -> str:
         tz_name = "UTC"
     full_format = "%a %d %b %Y, %H:%M"
     end_format = "%H:%M" if start.date() == end.date() else full_format
+    start_offset = start.utcoffset()
+    end_offset = end.utcoffset()
+    if (
+        start_offset != end_offset
+        or start.replace(fold=1 - start.fold).utcoffset() != start_offset
+        or end.replace(fold=1 - end.fold).utcoffset() != end_offset
+    ):
+        full_format += " %z"
+        end_format += " %z"
     return f"{start:{full_format}} – {end:{end_format}} ({tz_name})"
 
 

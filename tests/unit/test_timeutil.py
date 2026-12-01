@@ -60,3 +60,20 @@ def test_validate_tz_unknown_zone_raises():
 def test_validate_tz_common_zones_ok():
     for zone in timeutil.COMMON_TIMEZONES:
         assert timeutil.validate_tz(zone) == zone
+
+
+@pytest.mark.parametrize(("start", "end", "expected"), [
+    ("05:45", "06:15", "01:45 -0400 – 01:15 -0500"),
+    ("06:00", "06:30", "01:00 -0500 – 01:30 -0500"),
+])
+def test_slot_range_disambiguates_repeated_local_times(start, end, expected):
+    label = timeutil.format_slot_range(
+        f"2030-11-03T{start}:00Z", f"2030-11-03T{end}:00Z", "America/New_York"
+    )
+    assert label == f"Sun 03 Nov 2030, {expected} (America/New_York)"
+
+
+def test_slot_range_keeps_compact_display_outside_transitions():
+    assert timeutil.format_slot_range(
+        "2030-11-04T06:00:00Z", "2030-11-04T06:30:00Z", "America/New_York"
+    ) == "Mon 04 Nov 2030, 01:00 – 01:30 (America/New_York)"

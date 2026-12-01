@@ -103,6 +103,32 @@ def test_get_owned_job_missing_is_404(conn, make_employer, make_company):
         service.get_owned_job(conn, emp, 999999)
 
 
+@pytest.mark.parametrize(
+    ("target", "expected_error"),
+    [("missing", NotFound), ("foreign", Forbidden), ("owned", ValidationError)],
+)
+def test_invalid_job_edit_preserves_ownership_errors(
+    conn, make_employer, make_company, target, expected_error,
+):
+    owner = _mk_employer_with_company(conn, make_employer, make_company)
+    job_id = service.create_job(conn, owner, "Original", "Description", "", "full-time",
+                                "", "", "python")
+    editor = make_employer(email="editor@example.com") if target == "foreign" else owner
+    target_id = job_id + 1 if target == "missing" else job_id
+
+    with pytest.raises(expected_error) as exc:
+        service.update_job(conn, editor, target_id, "", "Description", "", "full-time",
+                           "", "", "")
+
+    if target == "owned":
+        assert "title" in exc.value.errors
+    job = service.get_job(conn, job_id)
+    assert (job["title"], job["skills"]) == ("Original", ["python"])
+    assert conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'job.update'"
+    ).fetchone()[0] == 0
+
+
 def test_list_jobs_includes_every_job_and_skills(conn, make_employer, make_company):
     emp = _mk_employer_with_company(conn, make_employer, make_company)
     service.create_job(conn, emp, "J1", "D", "", "full-time", "", "", "python,sql")
@@ -180,6 +206,89 @@ def test_applicants_link_destination_empty_state(client, conn, make_employer,
     resp = client.get(f"/employer/jobs/{jid}/applicants")
     assert resp.status_code == 200
     assert "No one has applied to this job yet." in resp.get_data(as_text=True)
+
+
+def test_edit_racing_deletion_reports_missing_job(app, conn, make_employer, make_company,
+                                                  monkeypatch):
+    """B10 (#49): the edit's ownership read and its UPDATE run inside one
+    BEGIN IMMEDIATE transaction. When the delete commits first, the edit is the
+    ordinary stale edit — NotFound, no job.update audit row, no 500 — with or
+    without skills (the job_skills FK path)."""
+    import sqlite3
+
+    emp = _mk_employer_with_company(conn, make_employer, make_company)
+    edit_args = None
+    real_transaction = service.transaction
+
+    def race_the_delete(connection, immediate=False):
+        if edit_args is None:   # create_job's own transaction: no race to run
+            return real_transaction(connection, immediate=immediate)
+        # The delete's write wins first: another connection commits it while
+        # this transaction waits for the write lock (its ownership read has
+        # already seen the old job row).
+        other = sqlite3.connect(app.config["DATABASE"], isolation_level=None,
+                                detect_types=0)
+        try:
+            other.execute("PRAGMA foreign_keys = ON")
+            other.execute("BEGIN IMMEDIATE")
+            other.execute("DELETE FROM job_skills WHERE job_id = ?", (edit_args[2],))
+            other.execute("DELETE FROM jobs WHERE id = ?", (edit_args[2],))
+            other.execute("COMMIT")
+        finally:
+            other.close()
+        return real_transaction(connection, immediate=immediate)
+
+    monkeypatch.setattr(service, "transaction", race_the_delete)
+    for skill_text in ("", "qa-race-skill"):
+        edit_args = None
+        jid = service.create_job(conn, emp, f"Race {skill_text}", "D", "", "full-time",
+                                 "", "", skill_text)
+        edit_args = (conn, emp, jid, "Edited", "D", "", "full-time", "", "", skill_text)
+        with pytest.raises(NotFound):
+            service.update_job(*edit_args)
+        assert conn.execute(
+            "SELECT COUNT(*) AS n FROM jobs WHERE id = ?", (jid,)
+        ).fetchone()["n"] == 0
+        assert conn.execute(
+            "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'job.update'"
+            " AND object_id = ?", (jid,)
+        ).fetchone()["n"] == 0
+    # No job_skills row outlived the deleted jobs (the global skills registry
+    # may keep the name; only the job link matters here).
+    assert conn.execute("SELECT COUNT(*) AS n FROM job_skills").fetchone()["n"] == 0
+
+
+def test_job_rejects_skill_candidate_cannot_save(
+    conn, client, make_employer, make_company, make_candidate, login_as, csrf_post
+):
+    """B10 (#50): the shared post-normalisation 1–40 limit applies to the job
+    form too. `İ`.lower() expands to two code points, so a 40-code-point raw
+    skill normalises to 41: the job form must reject it exactly like the
+    candidate profile; the 39-code-point boundary control publishes and the
+    same text saves verbatim in the profile and scores 100%."""
+    emp = _mk_employer_with_company(conn, make_employer, make_company)
+    too_long = "İ" + "x" * 39          # 40 code points raw, 41 normalised
+    boundary = "İ" + "x" * 37          # 38 code points raw, 39 normalised
+
+    with pytest.raises(ValidationError) as exc:
+        service.create_job(conn, emp, "T", "D", "", "full-time", "", "", too_long)
+    assert "skills" in exc.value.errors
+    assert _count_jobs(conn) == 0
+
+    jid = service.create_job(conn, emp, "Fleet Migration", "D", "", "full-time", "", "",
+                             boundary)
+    assert service.get_job(conn, jid)["skills"] == [boundary.lower()]
+
+    # The same normalised skill is savable by the candidate and matches exactly.
+    cand = make_candidate()
+    login_as(client, cand, "candidate")
+    resp = csrf_post(client, "/candidate/profile", {
+        "display_name": "Sofia", "headline": "", "location": "", "timezone": "UTC",
+        "summary": "", "skills_text": boundary,
+    })
+    assert resp.status_code == 302
+    from app.matching.engine import score
+    assert score({boundary.lower()}, {boundary.lower()})["score"] == 100
 
 
 def test_fp_emp_2_job_validation_and_deletion(

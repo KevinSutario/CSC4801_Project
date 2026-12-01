@@ -7,7 +7,7 @@ csrf_field(). Booking refusals re-render book.html with the message
 (DEFAULT, not in brief).
 """
 
-from flask import flash, g, redirect, render_template
+from flask import flash, g, redirect, render_template, request
 
 from app import timeutil
 from app.applications.service import get_own_application
@@ -67,8 +67,13 @@ def confirm_booking(application_id: int, slot_id: int):
     conn = get_db()
     candidate_id = g.user["id"]
     # Ownership first (NotFound / Forbidden from get_own_application), then the
-    # slot must be one of this application's currently bookable slots.
+    # application must be eligible (B10, audit #48: a rejected, accepted,
+    # pending or already-booked application gets no confirmation form — 403,
+    # like the POST), then the slot must be one of this application's currently
+    # bookable slots.
     get_own_application(conn, candidate_id, application_id)
+    if not booking_service.is_eligible(conn, candidate_id, application_id):
+        raise Forbidden()
     slots = booking_service.list_bookable_slots(conn, candidate_id, application_id)
     slot = next((s for s in slots if s["id"] == slot_id), None)
     if slot is None:
@@ -86,16 +91,20 @@ def confirm_booking(application_id: int, slot_id: int):
 def book(application_id: int, slot_id: int):
     conn = get_db()
     candidate_id = g.user["id"]
+    expected_starts_at = request.form.get("starts_at", "").strip()
     try:
-        booking_service.book_slot(conn, candidate_id, application_id, slot_id)
+        booking_service.book_slot(conn, candidate_id, application_id, slot_id,
+                                  expected_starts_at=expected_starts_at)
     except Conflict as exc:
         model = _view_model(conn, application_id)
         return render_template("scheduling/book.html", message=exc.message, **model), 409
-    except Forbidden:
+    except Forbidden as exc:
         model = _view_model(conn, application_id)
-        return render_template(
-            "scheduling/book.html",
-            message="Booking is not available for this application.", **model
-        ), 403
+        message = "Booking is not available for this application."
+        if isinstance(exc, booking_service.StaleBookingConfirmation):
+            message = (
+                "The confirmation expired or the chosen time has changed. Please pick a slot again."
+            )
+        return render_template("scheduling/book.html", message=message, **model), 403
     flash("Interview booked", "success")
     return redirect(f"/candidate/applications/{application_id}")
