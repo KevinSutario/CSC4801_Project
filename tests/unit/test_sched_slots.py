@@ -244,3 +244,25 @@ def test_employer_slot_expires_at_its_start_time(
         assert response.data.count(b">Booked<") == 1
         assert f'action="/employer/slots/{slot_id}/delete"'.encode() in response.data
         assert f'action="/employer/slots/{booked_slot_id}/delete"'.encode() not in response.data
+
+
+@pytest.mark.parametrize(("zone", "starts_at", "ends_at"), [
+    ("UTC", "2035-04-08T23:45:00Z", "2035-04-09T00:15:00Z"),
+    ("Asia/Hong_Kong", "2035-04-08T15:45:00Z", "2035-04-08T16:15:00Z"),
+])
+def test_employer_can_create_overnight_slot(
+    client, conn, make_employer, login_as, csrf_post, zone, starts_at, ends_at,
+):
+    employer = make_employer()
+    login_as(client, employer, "employer")
+    response = csrf_post(client, "/employer/slots", {
+        "date": "2035-04-08", "start": "23:45", "end": "00:15", "timezone": zone,
+    })
+    assert response.status_code == 302
+    assert _count_slots(conn) == 1
+    row = conn.execute(
+        "SELECT starts_at, ends_at, created_tz FROM interview_slots WHERE employer_id = ?",
+        (employer,),
+    ).fetchone()
+    assert tuple(row) == (starts_at, ends_at, zone)
+    assert "09 Apr 2035, 00:15" in client.get("/employer/slots").get_data(as_text=True)

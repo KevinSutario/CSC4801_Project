@@ -12,13 +12,13 @@
     {% endif %}
     <form method="post" action="/employer/slots">
       {{ csrf_field() }}
-      {{ field("date", "Date (YYYY-MM-DD)", value=form.date, error=errors.get("date"), type="date", required=True) }}
+      {{ field("date", "Start date (YYYY-MM-DD)", value=form.date, error=errors.get("date"), type="date", required=True) }}
       {{ field("start", "Start (HH:MM, 24-hour)", value=form.start, error=errors.get("start"), required=True) }}
       {{ field("end", "End (HH:MM, 24-hour)", value=form.end, error=errors.get("end"), required=True) }}
       {{ select_field("timezone", "Time zone", zones, value=form.timezone, error=errors.get("timezone")) }}
       {{ textarea_field("interview_note", "Note for the interviewee (optional)", value=form.interview_note,
                         help="Add an address, room, or instructions. For a clickable meeting link, put the HTTPS URL on its own line. Candidates see this note after booking.") }}
-      <p class="field-help">Slots are exactly 30 minutes and must start in the future.</p>
+      <p class="field-help">Slots are exactly 30 minutes and must start in the future. An earlier end time means the following day.</p>
       {{ button("Add slot", kind="primary") }}
     </form>
   {% endcall %}

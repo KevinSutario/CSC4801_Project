@@ -8,7 +8,7 @@ show them as available. Writes are audited (slot.create / slot.delete).
 """
 
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app import audit, timeutil
 from app.db import now_iso, transaction
@@ -17,7 +17,7 @@ from app.errors import Conflict, Forbidden, NotFound, ValidationError
 
 def create_slot(conn: sqlite3.Connection, employer_id: int, date_str: str, start_str: str,
                 end_str: str, tz_name: str, *, interview_note: str = "") -> int:
-    """Create the employer's slot from local values in tz_name. Returns the slot id."""
+    """Create a slot, interpreting an earlier end clock time as the next day."""
     errors: dict[str, str] = {}
 
     try:
@@ -29,7 +29,7 @@ def create_slot(conn: sqlite3.Connection, employer_id: int, date_str: str, start
     starts_at = ends_at = None
     if not errors:
         try:
-            datetime.strptime(date_str, "%Y-%m-%d")  # date alone -> its own error
+            start_date = datetime.strptime(date_str, "%Y-%m-%d").date()
         except ValueError:
             errors["date"] = "Enter a valid date (YYYY-MM-DD)."
         if "date" not in errors:
@@ -38,8 +38,14 @@ def create_slot(conn: sqlite3.Connection, employer_id: int, date_str: str, start
             except ValueError:
                 errors["start"] = "Enter a valid start time (the time must exist)."
             try:
-                ends_at = timeutil.local_to_utc(date_str, end_str, tz_name)
-            except ValueError:
+                end_time = datetime.strptime(end_str.strip(), "%H:%M").time()
+                end_date = start_date
+                if starts_at is not None:
+                    start_time = timeutil.utc_to_local(starts_at, tz_name).time()
+                    if end_time < start_time:
+                        end_date += timedelta(days=1)
+                ends_at = timeutil.local_to_utc(end_date.isoformat(), end_str, tz_name)
+            except (ValueError, OverflowError):
                 errors["end"] = "Enter a valid end time (the time must exist)."
 
     if starts_at is not None and ends_at is not None:
