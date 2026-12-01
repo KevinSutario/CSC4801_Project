@@ -41,7 +41,11 @@
                 </p>
               {% endif %}
             {% else %}
-              {{ badge("Available", "success") }}
+              {% if slot.expired %}
+                {{ badge("Expired") }}
+              {% else %}
+                {{ badge("Available", "success") }}
+              {% endif %}
               <form method="post" action="/employer/slots/{{ slot.id }}/delete">
                 {{ csrf_field() }}
                 {{ button("Delete", kind="danger") }}
