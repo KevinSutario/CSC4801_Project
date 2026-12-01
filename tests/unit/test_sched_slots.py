@@ -216,3 +216,31 @@ def test_employer_post_valid_slot_creates_and_stores_utc(client, conn, make_empl
     assert row["starts_at"] == "2030-01-07T02:00:00Z"   # 10:00 HK = 02:00 UTC
     assert row["ends_at"] == "2030-01-07T02:30:00Z"     # 10:30 HK = 02:30 UTC
     assert row["created_tz"] == "Asia/Hong_Kong"
+
+
+def test_employer_slot_expires_at_its_start_time(
+    client, conn, make_employer, make_candidate, make_job, make_application, make_slot,
+    make_booking, login_as, monkeypatch,
+):
+    current_time = "2030-01-07T10:59:59Z"
+    monkeypatch.setattr(service, "now_iso", lambda: current_time)
+    employer = make_employer()
+    slot_id = service.create_slot(conn, employer, "2030-01-07", "11:00", "11:30", "UTC")
+    booked_slot_id = make_slot(employer, "2030-01-07T10:00:00Z", "2030-01-07T10:30:00Z")
+    application = make_application(make_candidate(), make_job(employer), status="interviewing")
+    make_booking(application, booked_slot_id)
+    login_as(client, employer, "employer")
+
+    response = client.get("/employer/slots")
+    assert response.status_code == 200
+    assert response.data.count(b">Available<") == 1
+    assert b">Expired<" not in response.data
+
+    for current_time in ("2030-01-07T11:00:00Z", "2030-01-07T11:00:01Z"):
+        response = client.get("/employer/slots")
+        assert response.status_code == 200
+        assert b">Available<" not in response.data, current_time
+        assert response.data.count(b">Expired<") == 1
+        assert response.data.count(b">Booked<") == 1
+        assert f'action="/employer/slots/{slot_id}/delete"'.encode() in response.data
+        assert f'action="/employer/slots/{booked_slot_id}/delete"'.encode() not in response.data
