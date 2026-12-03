@@ -309,7 +309,8 @@ job; 403 otherwise, 404 if no file — encouraged, ungraded, D23)
 `app/timeutil.py` (T12, pure)
 ```python
 def validate_tz(name: str) -> str                   # ValueError if not an IANA zone
-def local_to_utc(date_str: str, time_str: str, tz_name: str) -> str   # "YYYY-MM-DD","HH:MM" -> UTC iso
+def local_to_utc(date_str: str, time_str: str, tz_name: str, *, fold: int = 0) -> str
+    # "YYYY-MM-DD","HH:MM" -> UTC ISO. Fold 1 selects the later repeated time.
 def utc_to_local(utc_iso: str, tz_name: str) -> datetime
 def format_local(utc_iso: str, tz_name: str) -> str  # "Mon 30 Nov 2026, 10:00 (Asia/Hong_Kong)"
 def format_slot_range(starts_at: str, ends_at: str, tz_name: str) -> str  # UTC fallback on overflow
@@ -322,7 +323,8 @@ converts back, and compares.
 `app/scheduling/slots.py` (T12)
 ```python
 def create_slot(conn: Conn, employer_id: int, date_str: str, start_str: str, end_str: str,
-                tz_name: str, *, interview_note: str = "") -> int
+                tz_name: str, *, interview_note: str = "",
+                start_fold: int = 0, end_fold: int = 0) -> int
     # ValidationError: bad date or time, unknown zone, DST gap, end not after start,
     # duration not exactly 30 minutes, start not in the future, overlap with the employer's own slot
     # (overlap rule is DEFAULT (not in brief))

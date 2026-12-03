@@ -32,9 +32,10 @@ def validate_tz(name: str) -> str:
     return name
 
 
-def local_to_utc(date_str: str, time_str: str, tz_name: str) -> str:
+def local_to_utc(date_str: str, time_str: str, tz_name: str, *, fold: int = 0) -> str:
     """Convert a local date ("YYYY-MM-DD") and time ("HH:MM") in tz_name to a
-    UTC ISO string ("YYYY-MM-DDTHH:MM:SSZ").
+    UTC ISO string ("YYYY-MM-DDTHH:MM:SSZ"). Fold 1 chooses the later occurrence
+    of an ambiguous local time.
 
     ValueError for a bad date/time or zone, a UTC result outside the datetime
     range, or a local time that does not exist because of a DST gap.
@@ -45,7 +46,7 @@ def local_to_utc(date_str: str, time_str: str, tz_name: str) -> str:
     except ValueError as exc:
         raise ValueError(f"Invalid date or time: {date_str} {time_str}") from exc
     zone = ZoneInfo(tz_name)
-    local = naive.replace(tzinfo=zone)
+    local = naive.replace(tzinfo=zone, fold=fold)
     try:
         utc = local.astimezone(timezone.utc)
         round_trip = utc.astimezone(zone).replace(tzinfo=None)

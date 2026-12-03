@@ -5,6 +5,7 @@
 {% block content %}
   <div class="page-header"><h1>Change application status</h1></div>
   {% call confirm_box("Change " ~ application.candidate_name ~ "'s application from " ~ labels[application.status] ~ " to " ~ labels[to] ~ "?") %}
+    <p>Job posting: <strong>{{ application.job_title }}</strong></p>
     <form method="post" action="/employer/applications/{{ application.id }}/status">
       {{ csrf_field() }}
       <input type="hidden" name="to" value="{{ to }}">

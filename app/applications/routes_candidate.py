@@ -2,6 +2,7 @@
 
 from flask import flash, g, redirect, render_template, request
 
+from app.candidates.profile_service import get_profile
 from app.db import get_db
 from app.errors import Conflict, ValidationError
 from app.jobs.service import get_job
@@ -23,8 +24,10 @@ _BADGE_TONES = {
 def confirm(job_id: int):
     conn = get_db()
     job = get_job(conn, job_id)
+    profile = get_profile(conn, g.user["id"])
     return render_template(
-        "applications/confirm.html", job=job, cover_note="", message=None, error=None
+        "applications/confirm.html", job=job, profile=profile,
+        cover_note="", message=None, error=None,
     )
 
 
@@ -38,14 +41,14 @@ def submit(job_id: int):
         service.apply(conn, g.user["id"], job_id, cover_note)
     except Conflict as exc:
         return render_template(
-            "applications/confirm.html", job=job, cover_note=cover_note,
-            message=exc.message, error=None,
+            "applications/confirm.html", job=job, profile=get_profile(conn, g.user["id"]),
+            cover_note=cover_note, message=exc.message, error=None,
         ), 409
     except ValidationError as exc:
         error = exc.errors.get("cover_note")
         return render_template(
-            "applications/confirm.html", job=job, cover_note=cover_note,
-            message=None, error=error,
+            "applications/confirm.html", job=job, profile=get_profile(conn, g.user["id"]),
+            cover_note=cover_note, message=None, error=error,
         ), 400
     flash(f"Application sent to {job['company_name']}", "success")
     return redirect("/candidate/applications")

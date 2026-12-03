@@ -10,6 +10,7 @@ import sqlite3
 from app import audit
 from app.db import now_iso, transaction
 from app.errors import Conflict, Forbidden, NotFound, ValidationError
+from app.form_text import normalize_newlines
 from app.skills import get_or_create_skill_ids, parse_skill_list, validate_skill_lengths
 
 EMPLOYMENT_TYPES: tuple[str, ...] = ("full-time", "part-time", "contract", "internship")
@@ -47,7 +48,7 @@ def _validate(title, description, location, employment_type, salary_min, salary_
     if not (1 <= len(clean["title"]) <= _TITLE_MAX):
         errors["title"] = f"Title is required (1 to {_TITLE_MAX} characters)."
 
-    clean["description"] = (description or "").strip()
+    clean["description"] = normalize_newlines(description or "").strip()
     if not (1 <= len(clean["description"]) <= _DESC_MAX):
         errors["description"] = f"Description is required (1 to {_DESC_MAX} characters)."
 
@@ -102,16 +103,21 @@ def create_job(conn: sqlite3.Connection, employer_id: int, title: str, descripti
         errors["company"] = "Create your company profile first."
     if errors:
         raise ValidationError(errors)
-    with transaction(conn):
-        cursor = conn.execute(
-            "INSERT INTO jobs (company_id, title, description, location, employment_type,"
+    with transaction(conn, immediate=True):
+        # Deleted postings keep their ID in the audit log, including postings
+        # deleted by earlier releases. Never let an old URL identify a new job.
+        job_id = conn.execute(
+            "SELECT MAX(COALESCE((SELECT MAX(id) FROM jobs), 0),"
+            " COALESCE((SELECT MAX(object_id) FROM audit_log WHERE action = 'job.delete'), 0)) + 1"
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO jobs (id, company_id, title, description, location, employment_type,"
             " salary_min, salary_max, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (company_id, clean["title"], clean["description"], clean["location"],
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (job_id, company_id, clean["title"], clean["description"], clean["location"],
              clean["employment_type"], clean["salary_min"], clean["salary_max"],
              now_iso(), now_iso()),
         )
-        job_id = cursor.lastrowid
         _set_skills(conn, job_id, clean["skills"])
         audit.log_event(conn, employer_id, "job.create", "job", job_id)
     return job_id

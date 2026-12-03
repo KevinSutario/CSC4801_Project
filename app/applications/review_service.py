@@ -98,21 +98,21 @@ def list_applicants(conn: sqlite3.Connection, employer_id: int, job_id: int) -> 
 def set_status(conn: sqlite3.Connection, employer_id: int, application_id: int,
                new_status: str) -> None:
     """Set an application's status (owner only). Never touches its booking."""
-    row = conn.execute(
-        "SELECT a.id, a.status, c.owner_id AS owner_id FROM applications a"
-        " JOIN jobs j ON j.id = a.job_id JOIN companies c ON c.id = j.company_id"
-        " WHERE a.id = ?",
-        (application_id,),
-    ).fetchone()
-    if row is None:
-        raise NotFound()
-    if row["owner_id"] != employer_id:
-        raise Forbidden()
-    if new_status not in STATUSES:
-        raise ValidationError({"status": "Choose a valid status."})
-    if new_status == row["status"]:
-        raise ValidationError({"status": "The application already has that status."})
-    with transaction(conn):
+    with transaction(conn, immediate=True):
+        row = conn.execute(
+            "SELECT a.id, a.status, c.owner_id AS owner_id FROM applications a"
+            " JOIN jobs j ON j.id = a.job_id JOIN companies c ON c.id = j.company_id"
+            " WHERE a.id = ?",
+            (application_id,),
+        ).fetchone()
+        if row is None:
+            raise NotFound()
+        if row["owner_id"] != employer_id:
+            raise Forbidden()
+        if new_status not in STATUSES:
+            raise ValidationError({"status": "Choose a valid status."})
+        if new_status == row["status"]:
+            raise ValidationError({"status": "The application already has that status."})
         conn.execute(
             "UPDATE applications SET status = ?, updated_at = ? WHERE id = ?",
             (new_status, now_iso(), application_id),

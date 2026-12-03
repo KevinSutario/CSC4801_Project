@@ -11,7 +11,8 @@
     <form method="post" action="{{ '/employer/jobs/' ~ job.id ~ '/edit' if mode == 'edit' else '/employer/jobs/new' }}">
       {{ csrf_field() }}
       {{ field("title", "Title", value=job.get("title", ""), error=errors.get("title"), required=True) }}
-      {{ textarea_field("description", "Description", value=job.get("description", ""), error=errors.get("description"), required=True) }}
+      {# HTML consumes one initial LF after the textarea start tag. #}
+      {{ textarea_field("description", "Description", value="\n" ~ job.get("description", ""), error=errors.get("description"), required=True) }}
       {{ field("location", "Location", value=job.get("location", ""), error=errors.get("location")) }}
       {{ select_field("employment_type", "Employment type", [("full-time", "Full-time"), ("part-time", "Part-time"), ("contract", "Contract"), ("internship", "Internship")], value=job.get("employment_type", "full-time"), error=errors.get("employment_type")) }}
       {{ field("salary_min", "Minimum salary", value=job.get("salary_min") if job.get("salary_min") is not none else "", error=errors.get("salary_min"), help="Optional whole number.") }}

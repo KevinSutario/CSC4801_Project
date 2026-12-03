@@ -68,12 +68,17 @@ def slots():
             "start": request.form.get("start", ""),
             "end": request.form.get("end", ""),
             "timezone": request.form.get("timezone", ""),
+            "start_fold": request.form.get("start_fold", "0"),
+            "end_fold": request.form.get("end_fold", "0"),
             "interview_note": request.form.get("interview_note", ""),
         }
+        folds = {"0": 0, "1": 1}
         try:
             slots_service.create_slot(
                 conn, g.user["id"], values["date"], values["start"], values["end"],
                 values["timezone"], interview_note=values["interview_note"],
+                start_fold=folds.get(values["start_fold"], -1),
+                end_fold=folds.get(values["end_fold"], -1),
             )
         except ValidationError as exc:
             listed = slots_service.list_slots_for_employer(conn, g.user["id"])
@@ -89,7 +94,7 @@ def slots():
     zone = _last_used_zone(conn)
     return render_template("scheduling/slots.html", errors={},
                            form={"date": "", "start": "", "end": "", "timezone": zone,
-                                 "interview_note": ""},
+                                 "start_fold": "0", "end_fold": "0", "interview_note": ""},
                            slot_list=listed, zones=zone_options(),
                            display_zone=zone, format_slot_range=timeutil.format_slot_range)
 
