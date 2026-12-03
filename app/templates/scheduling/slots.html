@@ -16,9 +16,12 @@
       {{ field("start", "Start (HH:MM, 24-hour)", value=form.start, error=errors.get("start"), required=True) }}
       {{ field("end", "End (HH:MM, 24-hour)", value=form.end, error=errors.get("end"), required=True) }}
       {{ select_field("timezone", "Time zone", zones, value=form.timezone, error=errors.get("timezone")) }}
+      {% set occurrences = [("0", "First occurrence (default)"), ("1", "Second occurrence")] %}
+      {{ select_field("start_fold", "Start occurrence", occurrences, value=form.start_fold, error=errors.get("start_fold")) }}
+      {{ select_field("end_fold", "End occurrence", occurrences, value=form.end_fold, error=errors.get("end_fold")) }}
       {{ textarea_field("interview_note", "Note for the interviewee (optional)", value=form.interview_note,
                         help="Add an address, room, or instructions. For a clickable meeting link, put the HTTPS URL on its own line. Candidates see this note after booking.") }}
-      <p class="field-help">Slots are exactly 30 minutes and must start in the future. An earlier end time means the following day.</p>
+      <p class="field-help">Slots are exactly 30 minutes and must start in the future. Choose the second occurrence for a repeated time after the clock moves back. Otherwise, an earlier end time means the following day.</p>
       {{ button("Add slot", kind="primary") }}
     </form>
   {% endcall %}
