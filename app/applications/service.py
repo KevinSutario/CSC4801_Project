@@ -5,12 +5,13 @@ import sqlite3
 from app import audit
 from app.db import now_iso, transaction
 from app.errors import Conflict, Forbidden, NotFound, ValidationError
+from app.form_text import normalize_newlines
 from app.jobs.service import get_job
 
 
 def apply(conn: sqlite3.Connection, candidate_id: int, job_id: int, cover_note: str) -> int:
     """Apply once to an existing job, returning the new application id."""
-    cover_note = cover_note.strip()
+    cover_note = normalize_newlines(cover_note).strip()
     try:
         with transaction(conn, immediate=True):
             get_job(conn, job_id)

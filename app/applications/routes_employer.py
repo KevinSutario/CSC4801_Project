@@ -63,7 +63,7 @@ def applicants(job_id: int):
 def _load_application_for_owner(conn, application_id: int) -> dict:
     row = conn.execute(
         "SELECT a.id, a.status, a.candidate_id, a.job_id, u.display_name AS candidate_name,"
-        " c.owner_id AS owner_id FROM applications a"
+        " j.title AS job_title, c.owner_id AS owner_id FROM applications a"
         " JOIN jobs j ON j.id = a.job_id JOIN companies c ON c.id = j.company_id"
         " JOIN users u ON u.id = a.candidate_id WHERE a.id = ?",
         (application_id,),

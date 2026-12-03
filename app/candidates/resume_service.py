@@ -10,6 +10,7 @@ from app import audit
 from app.config import Config
 from app.db import now_iso, transaction
 from app.errors import Forbidden, NotFound, ValidationError
+from app.form_text import normalize_newlines
 
 RESUME_MAX_CHARS = 20000
 RESUME_FILE_MAX_MB: int = Config.MAX_UPLOAD_MB
@@ -26,7 +27,7 @@ def get_resume(conn: sqlite3.Connection, owner_id: int) -> dict | None:
 
 def save_resume(conn: sqlite3.Connection, owner_id: int, body: str) -> None:
     """Replace the owner's raw-text resume and record the update atomically."""
-    body = body.strip()
+    body = normalize_newlines(body).strip()
     if not body or len(body) > RESUME_MAX_CHARS:
         raise ValidationError({"body": f"Enter a resume of 1 to {RESUME_MAX_CHARS} characters."})
     with transaction(conn):

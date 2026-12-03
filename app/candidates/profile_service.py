@@ -6,6 +6,7 @@ from zoneinfo import available_timezones
 from app import audit
 from app.db import now_iso, transaction
 from app.errors import ValidationError
+from app.form_text import normalize_newlines
 from app.skills import get_or_create_skill_ids, parse_skill_list, validate_skill_lengths
 
 
@@ -57,7 +58,7 @@ def save_profile(
     headline = headline.strip()
     location = location.strip()
     timezone = timezone.strip()
-    summary = summary.strip()
+    summary = normalize_newlines(summary).strip()
     skills = parse_skill_list(skills_text)
 
     errors = {}

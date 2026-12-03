@@ -100,8 +100,8 @@ def login():
             with transaction(conn):
                 audit.log_event(conn, None, "user.login_failed", "user", None)
             return render_template("auth/login.html", error=_BAD_CREDS_MSG, email=email), 400
+        # A successful sign-in clears only this account's failures.
         reset_login_failures(email_key)
-        reset_login_failures(ip_key)
         _sign_in(user)
         with transaction(conn):
             audit.log_event(conn, user["id"], "user.login", "user", user["id"])

@@ -16,8 +16,9 @@ from app.errors import Conflict, Forbidden, NotFound, ValidationError
 
 
 def create_slot(conn: sqlite3.Connection, employer_id: int, date_str: str, start_str: str,
-                end_str: str, tz_name: str, *, interview_note: str = "") -> int:
-    """Create a slot, interpreting an earlier end clock time as the next day."""
+                end_str: str, tz_name: str, *, interview_note: str = "",
+                start_fold: int = 0, end_fold: int = 0) -> int:
+    """Create a slot with explicit occurrences for repeated local times."""
     errors: dict[str, str] = {}
 
     try:
@@ -25,6 +26,11 @@ def create_slot(conn: sqlite3.Connection, employer_id: int, date_str: str, start
     except ValueError:
         errors["timezone"] = "Choose a valid time zone."
         tz_name = "UTC"  # placeholder; never used when errors is non-empty
+
+    if start_fold not in (0, 1):
+        errors["start_fold"] = "Choose a start time occurrence."
+    if end_fold not in (0, 1):
+        errors["end_fold"] = "Choose an end time occurrence."
 
     starts_at = ends_at = None
     if not errors:
@@ -34,7 +40,7 @@ def create_slot(conn: sqlite3.Connection, employer_id: int, date_str: str, start
             errors["date"] = "Enter a valid date (YYYY-MM-DD)."
         if "date" not in errors:
             try:
-                starts_at = timeutil.local_to_utc(date_str, start_str, tz_name)
+                starts_at = timeutil.local_to_utc(date_str, start_str, tz_name, fold=start_fold)
             except ValueError:
                 errors["start"] = "Enter a valid start time (the time must exist)."
             try:
@@ -44,7 +50,20 @@ def create_slot(conn: sqlite3.Connection, employer_id: int, date_str: str, start
                     start_time = timeutil.utc_to_local(starts_at, tz_name).time()
                     if end_time < start_time:
                         end_date += timedelta(days=1)
-                ends_at = timeutil.local_to_utc(end_date.isoformat(), end_str, tz_name)
+                        if end_fold > start_fold:
+                            # The clock may have moved back within the same date.
+                            try:
+                                same_day = timeutil.local_to_utc(
+                                    start_date.isoformat(), end_str, tz_name, fold=end_fold,
+                                )
+                            except ValueError:
+                                pass
+                            else:
+                                if same_day > starts_at:
+                                    end_date = start_date
+                ends_at = timeutil.local_to_utc(
+                    end_date.isoformat(), end_str, tz_name, fold=end_fold,
+                )
             except (ValueError, OverflowError):
                 errors["end"] = "Enter a valid end time (the time must exist)."
 

@@ -7,47 +7,49 @@
   {% if not applicants %}
     {{ empty_state("No one has applied to this job yet.") }}
   {% else %}
-    <table class="table">
-      <thead>
-        <tr>
-          <th>Candidate</th><th>Headline</th><th>Match</th><th>Skills</th>
-          <th>Status</th><th>Applied (UTC)</th><th>Interview</th><th>CV</th><th>Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for a in applicants %}
+    <div class="table-wrap" role="region" aria-label="Applicants table" tabindex="0">
+      <table class="table">
+        <thead>
           <tr>
-            <td>{{ a.candidate_name }}</td>
-            <td>{{ a.headline }}</td>
-            <td>{{ a.score }}<br><small>Matched: {{ a.matched|join(", ") or "none" }}<br>Missing: {{ a.missing|join(", ") or "none" }}</small></td>
-            <td>{% for s in a.skills %}{{ badge(s, "neutral") }}{% endfor %}</td>
-            <td>{{ badge(labels[a.status], badge_tones[a.status]) }}</td>
-            <td>{{ a.applied_at }}</td>
-            <td>
-              {% if a.booking %}
-                {{ badge("Booked", "pending") }}<br>
-                {{ a.booking.starts_at }} to {{ a.booking.ends_at }} UTC
-                {{ show_interview_note(interview_notes.get(a.application_id)) }}
-              {% else %}
-                Not booked
-              {% endif %}
-            </td>
-            <td>{% if a.candidate_id in cv_candidate_ids %}{{ link_button("View CV", "/employer/applications/" ~ a.application_id ~ "/resume") }}{% else %}&mdash;{% endif %}</td>
-            <td>
-              {% for s in statuses %}{% if s != a.status %}{{ link_button(labels[s], "/employer/applications/" ~ a.application_id ~ "/status?to=" ~ s) }}{% endif %}{% endfor %}
-            </td>
+            <th>Candidate</th><th>Headline</th><th>Match</th><th>Skills</th>
+            <th>Status</th><th>Applied (UTC)</th><th>Interview</th><th>CV</th><th>Actions</th>
           </tr>
-          {% if cover_notes.get(a.application_id) %}
-          <tr>
-            <td colspan="9">
-              <p><strong>Cover note</strong></p>
-              <p class="cover-note">{{ cover_notes[a.application_id] }}</p>
-            </td>
-          </tr>
-          {% endif %}
-        {% endfor %}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {% for a in applicants %}
+            <tr>
+              <td>{{ a.candidate_name }}</td>
+              <td>{{ a.headline }}</td>
+              <td>{{ a.score }}<br><small>Matched: {{ a.matched|join(", ") or "none" }}<br>Missing: {{ a.missing|join(", ") or "none" }}</small></td>
+              <td>{% for s in a.skills %}{{ badge(s, "neutral") }}{% endfor %}</td>
+              <td>{{ badge(labels[a.status], badge_tones[a.status]) }}</td>
+              <td>{{ a.applied_at }}</td>
+              <td>
+                {% if a.booking %}
+                  {{ badge("Booked", "pending") }}<br>
+                  {{ a.booking.starts_at }} to {{ a.booking.ends_at }} UTC
+                  {{ show_interview_note(interview_notes.get(a.application_id)) }}
+                {% else %}
+                  Not booked
+                {% endif %}
+              </td>
+              <td>{% if a.candidate_id in cv_candidate_ids %}{{ link_button("View CV", "/employer/applications/" ~ a.application_id ~ "/resume") }}{% else %}&mdash;{% endif %}</td>
+              <td>
+                {% for s in statuses %}{% if s != a.status %}{{ link_button(labels[s], "/employer/applications/" ~ a.application_id ~ "/status?to=" ~ s) }}{% endif %}{% endfor %}
+              </td>
+            </tr>
+            {% if cover_notes.get(a.application_id) %}
+            <tr>
+              <td colspan="9">
+                <p><strong>Cover note</strong></p>
+                <p class="cover-note">{{ cover_notes[a.application_id] }}</p>
+              </td>
+            </tr>
+            {% endif %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   {% endif %}
   <p>{{ link_button("Back to my jobs", "/employer/jobs") }}
      {{ link_button("Manage interview slots", "/employer/slots") }}</p>
