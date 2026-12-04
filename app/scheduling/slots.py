@@ -88,12 +88,20 @@ def create_slot(conn: sqlite3.Connection, employer_id: int, date_str: str, start
         ).fetchone()
         if overlap is not None:
             raise ValidationError({"start": "This overlaps another of your slots."})
-        cursor = conn.execute(
-            "INSERT INTO interview_slots (employer_id, starts_at, ends_at, created_tz,"
-            " created_at, interview_note) VALUES (?, ?, ?, ?, ?, ?)",
-            (employer_id, starts_at, ends_at, tz_name, now_iso(), interview_note.strip()),
+        # Deleted slots keep their ID in the audit log (audit #85, same rule as
+        # B13's job fix): never let a stale confirmation act on a replacement
+        # slot that would otherwise reuse the freed INTEGER PRIMARY KEY.
+        slot_id = conn.execute(
+            "SELECT MAX(COALESCE((SELECT MAX(id) FROM interview_slots), 0),"
+            " COALESCE((SELECT MAX(object_id) FROM audit_log"
+            " WHERE action = 'slot.delete'), 0)) + 1"
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO interview_slots (id, employer_id, starts_at, ends_at, created_tz,"
+            " created_at, interview_note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (slot_id, employer_id, starts_at, ends_at, tz_name, now_iso(),
+             interview_note.strip()),
         )
-        slot_id = cursor.lastrowid
         audit.log_event(conn, employer_id, "slot.create", "slot", slot_id,
                         f"{starts_at}/{ends_at} {tz_name}")
     return slot_id

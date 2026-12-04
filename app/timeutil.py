@@ -24,10 +24,15 @@ _UTC_ISO = "%Y-%m-%dT%H:%M:%SZ"
 
 
 def validate_tz(name: str) -> str:
-    """Return the zone name if it is a valid IANA zone; ValueError otherwise."""
+    """Return the zone name if it is a valid IANA zone; ValueError otherwise.
+
+    OSError is caught too (audit #70): on Python 3.12 a tzdata directory name
+    such as 'America' raises IsADirectoryError, and a very long name can raise
+    ENAMETOOLONG — both are invalid zones, not 500s.
+    """
     try:
         ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError) as exc:
+    except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
         raise ValueError(f"Unknown time zone: {name!r}") from exc
     return name
 

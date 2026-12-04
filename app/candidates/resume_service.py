@@ -27,9 +27,14 @@ def get_resume(conn: sqlite3.Connection, owner_id: int) -> dict | None:
 
 
 def save_resume(conn: sqlite3.Connection, owner_id: int, body: str) -> None:
-    """Replace the owner's raw-text resume and record the update atomically."""
-    body = normalize_newlines(body).strip()
-    if not body or len(body) > RESUME_MAX_CHARS:
+    """Replace the owner's raw-text resume and record the update atomically.
+
+    The stored text is the submitted text with line endings normalized only
+    (audit #78): first-line indentation and surrounding blank lines are part of
+    the raw-text resume. Emptiness and length are checked on a stripped copy.
+    """
+    body = normalize_newlines(body)
+    if not body.strip() or len(body.strip()) > RESUME_MAX_CHARS:
         raise ValidationError({"body": f"Enter a resume of 1 to {RESUME_MAX_CHARS} characters."})
     with transaction(conn):
         conn.execute(
@@ -82,6 +87,11 @@ def save_resume_file(
     original_name = getattr(file_storage, "filename", None)
     if not isinstance(original_name, str) or not original_name.strip():
         raise ValidationError({"file": "Choose a PDF file to upload."})
+    # Audit #69: a control character in the stored name (reachable through the
+    # extended filename* parameter) breaks the download_name header on the
+    # owner's open route. The name is data, not a path — reject it here.
+    if any(ord(char) < 32 or ord(char) == 127 for char in original_name):
+        raise ValidationError({"file": "The file name must not contain control characters."})
     if Path(original_name).suffix.lower() != ".pdf":
         raise ValidationError({"file": "Choose a file with the .pdf extension."})
     media_type, _ = parse_options_header(getattr(file_storage, "content_type", None))

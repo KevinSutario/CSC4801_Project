@@ -38,9 +38,17 @@ def is_interview_url(line: str) -> bool:
     return all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label) for label in labels)
 
 
-def zone_options() -> list[tuple[str, str]]:
-    """(value, label) pairs for the time zone select (components/forms.html)."""
-    return [(zone, zone) for zone in timeutil.COMMON_TIMEZONES]
+def zone_options(last_used: str | None = None) -> list[tuple[str, str]]:
+    """(value, label) pairs for the time zone select (components/forms.html).
+
+    The employer's last-used zone is appended when it is not one of the common
+    zones (audit #99): otherwise the browser selects the first option (UTC) and
+    the next slot silently changes zone.
+    """
+    zones = [(zone, zone) for zone in timeutil.COMMON_TIMEZONES]
+    if last_used and last_used not in timeutil.COMMON_TIMEZONES:
+        zones.append((last_used, last_used))
+    return zones
 
 
 def _last_used_zone(conn) -> str:
@@ -85,7 +93,7 @@ def slots():
             display_zone = _last_used_zone(conn) if "timezone" in exc.errors else values["timezone"]
             return render_template("scheduling/slots.html", errors=exc.errors,
                                    form=values, slot_list=listed,
-                                   zones=zone_options(),
+                                   zones=zone_options(_last_used_zone(conn)),
                                    display_zone=display_zone,
                                    format_slot_range=timeutil.format_slot_range), 400
         flash("Slot added", "success")
@@ -95,7 +103,7 @@ def slots():
     return render_template("scheduling/slots.html", errors={},
                            form={"date": "", "start": "", "end": "", "timezone": zone,
                                  "start_fold": "0", "end_fold": "0", "interview_note": ""},
-                           slot_list=listed, zones=zone_options(),
+                           slot_list=listed, zones=zone_options(zone),
                            display_zone=zone, format_slot_range=timeutil.format_slot_range)
 
 
