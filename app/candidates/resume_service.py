@@ -5,6 +5,7 @@ import sqlite3
 from pathlib import Path
 
 from flask import current_app
+from werkzeug.http import parse_options_header
 
 from app import audit
 from app.config import Config
@@ -83,7 +84,8 @@ def save_resume_file(
         raise ValidationError({"file": "Choose a PDF file to upload."})
     if Path(original_name).suffix.lower() != ".pdf":
         raise ValidationError({"file": "Choose a file with the .pdf extension."})
-    if getattr(file_storage, "content_type", None) != "application/pdf":
+    media_type, _ = parse_options_header(getattr(file_storage, "content_type", None))
+    if media_type.lower() != "application/pdf":
         raise ValidationError({"file": "The uploaded file must be a PDF."})
 
     max_bytes = int(current_app.config["MAX_UPLOAD_MB"]) * 1024 * 1024
