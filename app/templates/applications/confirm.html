@@ -8,9 +8,10 @@
   {% if error %}<p role="alert">The cover note needs fixing: {{ error }}</p>{% endif %}
   {% call confirm_box("This will be sent to " ~ job.company_name) %}
     <p><strong>{{ job.title }}</strong></p>
-    <p>Shared: your name, your skills, your cover note.</p>
+    <p>Shared: your name, your skills, your cover note, and your profile headline.</p>
     <dl>
       <dt>Name</dt><dd>{{ profile.display_name }}</dd>
+      <dt>Profile headline</dt><dd>{{ profile.headline or "None listed" }}</dd>
       <dt>Skills</dt><dd>{{ profile.skills|join(", ") or "None listed" }}</dd>
     </dl>
     <p>The employer can view your uploaded CV PDF if you have one.</p>

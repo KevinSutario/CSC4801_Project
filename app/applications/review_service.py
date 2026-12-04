@@ -11,7 +11,7 @@ import sqlite3
 from app import audit
 from app.candidates import resume_service
 from app.db import now_iso, transaction
-from app.errors import Forbidden, NotFound, ValidationError
+from app.errors import Conflict, Forbidden, NotFound, ValidationError
 from app.jobs.service import get_owned_job
 from app.matching.engine import score
 
@@ -96,7 +96,7 @@ def list_applicants(conn: sqlite3.Connection, employer_id: int, job_id: int) -> 
 
 
 def set_status(conn: sqlite3.Connection, employer_id: int, application_id: int,
-               new_status: str) -> None:
+               new_status: str, *, expected_status: str | None = None) -> None:
     """Set an application's status (owner only). Never touches its booking."""
     with transaction(conn, immediate=True):
         row = conn.execute(
@@ -111,6 +111,8 @@ def set_status(conn: sqlite3.Connection, employer_id: int, application_id: int,
             raise Forbidden()
         if new_status not in STATUSES:
             raise ValidationError({"status": "Choose a valid status."})
+        if expected_status is not None and expected_status != row["status"]:
+            raise Conflict("The application status changed. Open a new confirmation and try again.")
         if new_status == row["status"]:
             raise ValidationError({"status": "The application already has that status."})
         conn.execute(

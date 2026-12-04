@@ -287,8 +287,10 @@ def list_applicants(conn: Conn, employer_id: int, job_id: int) -> list[dict]
     # per row exactly: application_id, candidate_id, candidate_name, headline,
     # skills (list[str], sorted), score, matched, missing, status, applied_at, booking
     # where booking is None or {"slot_id", "starts_at", "ends_at"}
-def set_status(conn: Conn, employer_id: int, application_id: int, new_status: str) -> None
+def set_status(conn: Conn, employer_id: int, application_id: int, new_status: str, *,
+               expected_status: str | None = None) -> None
     # any status in STATUSES other than the current one (ValidationError({"status": ...}) otherwise);
+    # when given, compare expected_status inside the write transaction; mismatch is Conflict
     # never touches bookings
 def resolve_applicant_resume(conn: Conn, employer_id: int, application_id: int) -> dict   # T24, ungraded
     # load application -> job -> company; Forbidden unless company.owner_id == employer_id (ownership
