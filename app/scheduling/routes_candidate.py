@@ -13,8 +13,8 @@ from app import timeutil
 from app.applications.service import get_own_application
 from app.applications.statuses import LABELS
 from app.candidates.profile_service import get_profile
-from app.db import get_db
-from app.errors import Conflict, Forbidden, NotFound
+from app.db import get_db, transaction
+from app.errors import Conflict, Forbidden
 from app.security import role_required
 
 from . import bp
@@ -38,16 +38,24 @@ def _candidate_zone(conn, candidate_id: int) -> str:
 
 
 def _view_model(conn, application_id: int) -> dict:
-    """The data the detail page needs: application, zone, bookable slots."""
+    """The data the detail page needs: application, zone, bookable slots.
+
+    All reads run in one transaction (audit #89): the status badge, the booked
+    card and the open-slot list must come from one database snapshot.
+    """
     candidate_id = g.user["id"]
-    application = get_own_application(conn, candidate_id, application_id)
-    zone = _candidate_zone(conn, candidate_id)
-    slots = booking_service.list_bookable_slots(conn, candidate_id, application_id)
+    with transaction(conn):
+        application = get_own_application(conn, candidate_id, application_id)
+        zone = _candidate_zone(conn, candidate_id)
+        slots = booking_service.list_bookable_slots(conn, candidate_id, application_id)
+        eligible = (
+            application["status"] == "interviewing" and application["booking"] is None
+        )
     return {
         "application": application,
         "zone": zone,
         "slots": slots,
-        "eligible": booking_service.is_eligible(conn, candidate_id, application_id),
+        "eligible": eligible,
         "labels": LABELS,
         "badge_tones": _BADGE_TONES,
         "format_slot_range": timeutil.format_slot_range,
@@ -69,16 +77,14 @@ def confirm_booking(application_id: int, slot_id: int):
     # Ownership first (NotFound / Forbidden from get_own_application), then the
     # application must be eligible (B10, audit #48: a rejected, accepted,
     # pending or already-booked application gets no confirmation form — 403,
-    # like the POST), then the slot must be one of this application's currently
-    # bookable slots.
-    get_own_application(conn, candidate_id, application_id)
+    # like the POST). The slot is then classified exactly like the POST would
+    # (audit #73): another employer's or a past slot is Forbidden, a booked
+    # slot is the FP-SCHED-3 Conflict, and only a truly missing slot is 404 —
+    # so the GET cannot distinguish an existing slot from a missing one.
+    application = get_own_application(conn, candidate_id, application_id)
     if not booking_service.is_eligible(conn, candidate_id, application_id):
         raise Forbidden()
-    slots = booking_service.list_bookable_slots(conn, candidate_id, application_id)
-    slot = next((s for s in slots if s["id"] == slot_id), None)
-    if slot is None:
-        raise NotFound()
-    application = get_own_application(conn, candidate_id, application_id)
+    slot = booking_service.get_slot_for_confirmation(conn, application, slot_id)
     zone = _candidate_zone(conn, candidate_id)
     return render_template(
         "scheduling/confirm_booking.html", application=application, slot=slot,

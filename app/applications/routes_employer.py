@@ -6,7 +6,7 @@ the four statuses via a confirm screen. Ownership is enforced in the service.
 
 from flask import abort, flash, g, redirect, render_template, request, send_file
 
-from app.db import get_db
+from app.db import get_db, transaction
 from app.errors import Forbidden, NotFound, ValidationError
 from app.security import role_required
 
@@ -25,33 +25,37 @@ _BADGE_TONES = {
 @role_required("employer")
 def applicants(job_id: int):
     conn = get_db()
-    try:
-        rows = review_service.list_applicants(conn, g.user["id"], job_id)
-    except NotFound:
-        abort(404)
-    except Forbidden:
-        abort(403)
-    cv_candidate_ids = review_service.candidates_with_resume_file(conn, job_id)
-    # B10 (audit #51): the apply confirmation promises the cover note is shared;
-    # fetch it here (the list_applicants dict stays frozen, 07-CONTRACTS/D11).
-    cover_notes = {
-        row["id"]: row["cover_note"]
-        for row in conn.execute(
-            "SELECT id, cover_note FROM applications WHERE job_id = ?",
-            (job_id,),
-        )
-        if row["cover_note"]
-    }
-    interview_notes = {
-        row["application_id"]: row["interview_note"]
-        for row in conn.execute(
-            "SELECT b.application_id, s.interview_note"
-            " FROM bookings b JOIN interview_slots s ON s.id = b.slot_id"
-            " JOIN applications a ON a.id = b.application_id"
-            " WHERE a.job_id = ? AND s.employer_id = ? AND s.interview_note <> ''",
-            (job_id, g.user["id"]),
-        )
-    }
+    # One read transaction for the whole table (audit #89): the applicant rows,
+    # their skills and booking state must come from one database snapshot, or a
+    # mid-read change pairs e.g. a Pending status with a Booked badge.
+    with transaction(conn):
+        try:
+            rows = review_service.list_applicants(conn, g.user["id"], job_id)
+        except NotFound:
+            abort(404)
+        except Forbidden:
+            abort(403)
+        cv_candidate_ids = review_service.candidates_with_resume_file(conn, job_id)
+        # B10 (audit #51): the apply confirmation promises the cover note is shared;
+        # fetch it here (the list_applicants dict stays frozen, 07-CONTRACTS/D11).
+        cover_notes = {
+            row["id"]: row["cover_note"]
+            for row in conn.execute(
+                "SELECT id, cover_note FROM applications WHERE job_id = ?",
+                (job_id,),
+            )
+            if row["cover_note"]
+        }
+        interview_notes = {
+            row["application_id"]: row["interview_note"]
+            for row in conn.execute(
+                "SELECT b.application_id, s.interview_note"
+                " FROM bookings b JOIN interview_slots s ON s.id = b.slot_id"
+                " JOIN applications a ON a.id = b.application_id"
+                " WHERE a.job_id = ? AND s.employer_id = ? AND s.interview_note <> ''",
+                (job_id, g.user["id"]),
+            )
+        }
     return render_template(
         "applications/applicants.html", job_id=job_id, applicants=rows,
         labels=LABELS, badge_tones=_BADGE_TONES, statuses=STATUSES,

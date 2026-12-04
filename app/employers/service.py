@@ -10,6 +10,7 @@ import sqlite3
 from app import audit
 from app.db import now_iso, transaction
 from app.errors import ValidationError
+from app.form_text import normalize_newlines
 
 _NAME_MAX = 120
 _INDUSTRY_MAX = 80
@@ -21,12 +22,14 @@ _DESCRIPTION_MAX = 4000
 def _validate(name, industry, location, website, description) -> tuple[dict, dict]:
     """Return (clean_fields, errors). errors empty when valid."""
     errors: dict[str, str] = {}
+    # Multi-line description: normalize line endings before measuring, so a
+    # CRLF description at the limit saves (audit #80, same rule as B13 #60).
     clean = {
         "name": (name or "").strip(),
         "industry": (industry or "").strip(),
         "location": (location or "").strip(),
         "website": (website or "").strip(),
-        "description": (description or "").strip(),
+        "description": normalize_newlines(description or "").strip(),
     }
     if not (1 <= len(clean["name"]) <= _NAME_MAX):
         errors["name"] = f"Company name is required (1 to {_NAME_MAX} characters)."

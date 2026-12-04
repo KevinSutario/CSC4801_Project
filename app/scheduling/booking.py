@@ -53,6 +53,40 @@ def list_bookable_slots(conn: sqlite3.Connection, candidate_id: int,
     return [dict(row) for row in rows]
 
 
+def get_slot_for_confirmation(conn: sqlite3.Connection, application: dict,
+                              slot_id: int) -> dict:
+    """Classify a slot for the GET confirmation screen, mirroring book_slot.
+
+    The caller has already loaded and eligibility-checked the application
+    (audit #73). Forbidden for a slot of another employer or a past slot;
+    Conflict("Slot already booked") for a booked slot; NotFound only when the
+    slot id matches no row — the same outcomes the POST produces, so the two
+    halves of the workflow agree.
+    """
+    slot = conn.execute(
+        "SELECT id, starts_at, ends_at, created_tz, employer_id FROM interview_slots"
+        " WHERE id = ?",
+        (slot_id,),
+    ).fetchone()
+    if slot is None:
+        raise NotFound()
+    employer = conn.execute(
+        "SELECT c.owner_id FROM jobs AS j JOIN companies AS c ON c.id = j.company_id"
+        " WHERE j.id = ?",
+        (application["job_id"],),
+    ).fetchone()
+    if employer is None or slot["employer_id"] != employer["owner_id"]:
+        raise Forbidden()
+    if slot["starts_at"] <= now_iso():
+        raise Forbidden()
+    booked = conn.execute(
+        "SELECT 1 FROM bookings WHERE slot_id = ?", (slot_id,)
+    ).fetchone()
+    if booked is not None:
+        raise Conflict("Slot already booked")
+    return dict(slot)
+
+
 def book_slot(conn: sqlite3.Connection, candidate_id: int, application_id: int,
               slot_id: int, *, expected_starts_at: str | None = None) -> int:
     """Book a slot for the application. Returns the booking id.
@@ -60,8 +94,11 @@ def book_slot(conn: sqlite3.Connection, candidate_id: int, application_id: int,
     NotFound if the application or slot is missing. Forbidden if the application
     is another candidate's, or the status is not interviewing, or the application
     already has a booking, or the slot belongs to another employer, or the slot
-    is in the past. After those checks, StaleBookingConfirmation if the browser
-    submitted no reviewed start or it differs from the slot's current start.
+    is in the past. The application checks run before the slot lookup (audit
+    #93): an ineligible application is Forbidden whether the slot exists or not,
+    so slot ids cannot be enumerated. After those checks,
+    StaleBookingConfirmation if the browser submitted no reviewed start or it
+    differs from the slot's current start.
     Internal callers may omit expected_starts_at. Conflict if the slot is booked.
     All checks run inside BEGIN IMMEDIATE to serialize against other slot writes.
     No booking row is written on any failure; on Conflict a
@@ -71,12 +108,6 @@ def book_slot(conn: sqlite3.Connection, candidate_id: int, application_id: int,
     try:
         with transaction(conn, immediate=True):
             application = get_own_application(conn, candidate_id, application_id)
-            slot = conn.execute(
-                "SELECT employer_id, starts_at FROM interview_slots WHERE id = ?", (slot_id,)
-            ).fetchone()
-            if slot is None:
-                raise NotFound()
-
             employer = conn.execute(
                 "SELECT c.owner_id FROM jobs AS j JOIN companies AS c ON c.id = j.company_id"
                 " WHERE j.id = ?",
@@ -84,6 +115,11 @@ def book_slot(conn: sqlite3.Connection, candidate_id: int, application_id: int,
             ).fetchone()
             if application["status"] != "interviewing" or application["booking"] is not None:
                 raise Forbidden()
+            slot = conn.execute(
+                "SELECT employer_id, starts_at FROM interview_slots WHERE id = ?", (slot_id,)
+            ).fetchone()
+            if slot is None:
+                raise NotFound()
             if employer is None or slot["employer_id"] != employer["owner_id"]:
                 raise Forbidden()
             if slot["starts_at"] <= now_iso():
