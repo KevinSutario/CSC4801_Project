@@ -9,7 +9,7 @@ a:hover { color: var(--accent-hover); }
 .sidebar nav a { padding: var(--s-2) var(--s-3); border-radius: var(--r-control); color: var(--on-navy-muted); text-decoration: none; }
 .sidebar nav a:hover, .sidebar nav a[aria-current="page"] { background: var(--navy-2); color: var(--on-navy); }
 .sidebar .sidebar-footer { margin-top: var(--s-7); }
-.main { width: min(100%, 1104px); min-width: 0; flex: 1; padding: var(--s-6) var(--s-7); }
+.main { width: min(100%, 1104px); min-width: 0; flex: 1; overflow-wrap: anywhere; padding: var(--s-6) var(--s-7); }
 .page-header { margin: 0 0 var(--s-6); }
 h1 { margin: 0 0 var(--s-2); font-size: 24px; line-height: 32px; font-weight: 600; }
 h2 { margin: 0 0 var(--s-3); font-size: 15px; line-height: 20px; font-weight: 600; }
@@ -40,7 +40,7 @@ p { margin: 0 0 var(--s-4); }
 .table { width: 100%; border-collapse: collapse; background: var(--surface); }
 .table th, .table td { padding: var(--s-3); border-bottom: 1px solid var(--divider); text-align: left; vertical-align: top; }
 .table th { background: var(--surface-muted); color: var(--text-2); font-weight: 500; }
-.cover-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cover-note, .resume-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .empty { padding: var(--s-7); text-align: center; color: var(--text-muted); background: var(--surface-muted); border-radius: var(--r-card); }
 .score-bar { display: flex; gap: var(--s-1); align-items: center; }
 .score-bar-segments { display: flex; gap: var(--s-1); }

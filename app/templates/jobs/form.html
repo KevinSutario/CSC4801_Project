@@ -5,14 +5,24 @@
 {% block content %}
   <div class="page-header"><h1>{{ "Edit job" if mode == "edit" else "Post a job" }}</h1></div>
   {% if errors %}
-    <p class="form-summary">{{ errors|length }} field{{ "s" if errors|length != 1 else "" }} need fixing.</p>
+    {% if errors.company %}
+      <p class="form-summary" role="alert">{{ errors.company }} <a href="/employer/company">Company profile</a></p>
+    {% endif %}
+    {% set field_error_count = errors|length - (1 if errors.company else 0) %}
+    {% if field_error_count %}
+      <p class="form-summary">{{ field_error_count }} field{{ "s" if field_error_count != 1 else "" }} need fixing.</p>
+    {% endif %}
   {% endif %}
   <div class="card">
     <form method="post" action="{{ '/employer/jobs/' ~ job.id ~ '/edit' if mode == 'edit' else '/employer/jobs/new' }}">
       {{ csrf_field() }}
-      {{ field("title", "Title", value=job.get("title", ""), error=errors.get("title"), required=True) }}
-      {# HTML consumes one initial LF after the textarea start tag. #}
-      {{ textarea_field("description", "Description", value="\n" ~ job.get("description", ""), error=errors.get("description"), required=True) }}
+      {% set title = job.get("title", "") %}
+      {% if "\n" in title or "\r" in title %}
+        {{ textarea_field("title", "Title", value=title, error=errors.get("title"), required=True) }}
+      {% else %}
+        {{ field("title", "Title", value=title, error=errors.get("title"), required=True) }}
+      {% endif %}
+      {{ textarea_field("description", "Description", value=job.get("description", ""), error=errors.get("description"), required=True) }}
       {{ field("location", "Location", value=job.get("location", ""), error=errors.get("location")) }}
       {{ select_field("employment_type", "Employment type", [("full-time", "Full-time"), ("part-time", "Part-time"), ("contract", "Contract"), ("internship", "Internship")], value=job.get("employment_type", "full-time"), error=errors.get("employment_type")) }}
       {{ field("salary_min", "Minimum salary", value=job.get("salary_min") if job.get("salary_min") is not none else "", error=errors.get("salary_min"), help="Optional whole number.") }}

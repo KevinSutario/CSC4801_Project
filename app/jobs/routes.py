@@ -7,7 +7,8 @@ job (no closed state, D18). Every POST form carries csrf_field().
 
 from flask import abort, flash, g, redirect, render_template, request
 
-from app.db import get_db
+from app.applications.service import find_application_id
+from app.db import get_db, transaction
 from app.errors import Conflict, Forbidden, NotFound, ValidationError
 from app.security import login_required, role_required
 
@@ -31,7 +32,10 @@ def _form_values() -> dict:
 @bp.get("/employer/jobs")
 @role_required("employer")
 def my_jobs():
-    jobs = service.list_jobs_for_employer(get_db(), g.user["id"])
+    conn = get_db()
+    # One snapshot for titles and skills (audit #89).
+    with transaction(conn):
+        jobs = service.list_jobs_for_employer(conn, g.user["id"])
     return render_template("jobs/list.html", jobs=jobs)
 
 
@@ -111,8 +115,13 @@ def delete(job_id: int):
 @bp.get("/jobs/<int:job_id>")
 @login_required
 def detail(job_id: int):
+    conn = get_db()
     try:
-        job = service.get_job(get_db(), job_id)
+        # Read the job, its skills and the candidate's application from one snapshot.
+        with transaction(conn):
+            job = service.get_job(conn, job_id)
+            application_id = (find_application_id(conn, g.user["id"], job_id)
+                              if g.user["role"] == "candidate" else None)
     except NotFound:
         abort(404)
-    return render_template("jobs/detail.html", job=job)
+    return render_template("jobs/detail.html", job=job, application_id=application_id)
