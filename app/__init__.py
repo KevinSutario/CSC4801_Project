@@ -3,7 +3,8 @@
 import os
 
 import click
-from flask import Flask
+from flask import Flask, request
+from werkzeug.http import parse_date
 from werkzeug.routing import IntegerConverter
 from werkzeug.routing import ValidationError as InvalidRoute
 
@@ -40,8 +41,18 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     os.makedirs(app.instance_path, exist_ok=True)
     os.makedirs(app.config["UPLOAD_DIR"], exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(app.config["DATABASE"])), exist_ok=True)
 
     app.teardown_appcontext(close_db)
+
+    @app.before_request
+    def ignore_out_of_range_conditional_date() -> None:
+        header = request.headers.get("If-Modified-Since")
+        if header is not None:
+            try:
+                parse_date(header)
+            except OverflowError:
+                request.environ.pop("HTTP_IF_MODIFIED_SINCE", None)
 
     @app.cli.command("init-db")
     def init_db_command() -> None:
