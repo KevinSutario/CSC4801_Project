@@ -21,6 +21,10 @@ _NAME_MIN, _NAME_MAX = 1, 80
 _DUMMY_PASSWORD_HASH = generate_password_hash("unused-password")
 
 
+def _has_ascii_controls(text: str) -> bool:
+    return any(ord(character) < 32 or ord(character) == 127 for character in text)
+
+
 def _validate(email: str, password: str, role: str, display_name: str) -> tuple[str, str, dict]:
     """Return (clean_email, clean_name, errors). errors is empty when all valid."""
     errors: dict[str, str] = {}
@@ -28,11 +32,14 @@ def _validate(email: str, password: str, role: str, display_name: str) -> tuple[
     clean_email = (email or "").strip().lower()
     if not clean_email:
         errors["email"] = "Enter your email."
-    elif len(clean_email) > _EMAIL_MAX or not _EMAIL_RE.match(clean_email):
+    elif (len(clean_email) > _EMAIL_MAX or not _EMAIL_RE.match(clean_email)
+          or _has_ascii_controls(email)):
         errors["email"] = "Enter a valid email."
 
     if not password or not (_PW_MIN <= len(password) <= _PW_MAX):
         errors["password"] = f"Password must be {_PW_MIN} to {_PW_MAX} characters."
+    elif "\r" in password or "\n" in password:
+        errors["password"] = "Password must fit on one line."
 
     clean_name = (display_name or "").strip()
     if not (_NAME_MIN <= len(clean_name) <= _NAME_MAX):
@@ -79,10 +86,12 @@ def register(conn: sqlite3.Connection, email: str, password: str, role: str,
 def authenticate(conn: sqlite3.Connection, email: str, password: str) -> dict | None:
     """Return the user dict (without password_hash) for valid credentials, else None."""
     clean_email = (email or "").strip().lower()
-    row = conn.execute(
-        "SELECT id, email, password_hash, role, display_name FROM users WHERE email = ?",
-        (clean_email,),
-    ).fetchone()
+    row = None
+    if not _has_ascii_controls(email or ""):
+        row = conn.execute(
+            "SELECT id, email, password_hash, role, display_name FROM users WHERE email = ?",
+            (clean_email,),
+        ).fetchone()
     password_hash = row["password_hash"] if row is not None else _DUMMY_PASSWORD_HASH
     password_matches = check_password_hash(password_hash, password or "")
     if row is None or not password_matches:

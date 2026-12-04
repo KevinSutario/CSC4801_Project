@@ -14,12 +14,11 @@ from app.db import get_db, transaction
 from app.errors import ValidationError
 from app.security import (
     create_login_session,
-    is_login_blocked,
+    finish_login_attempt,
     is_safe_next,
     login_key,
     login_required,
-    record_failed_login,
-    reset_login_failures,
+    reserve_login_attempt,
     revoke_login_session,
     rotate_csrf,
 )
@@ -91,17 +90,19 @@ def login():
         # email alone, one on the IP alone, so rotating the IP cannot bypass the per-email cap.
         email_key = login_key(email, "")
         ip_key = login_key("", request.remote_addr or "")
-        if is_login_blocked(email_key) or is_login_blocked(ip_key):
+        keys = (email_key, ip_key)
+        if not reserve_login_attempt(keys):
             return render_template("auth/login.html", error=_LOCKED_MSG, email=email), 429
-        user = service.authenticate(conn, email, password)
+        succeeded = None
+        try:
+            user = service.authenticate(conn, email, password)
+            succeeded = user is not None
+        finally:
+            finish_login_attempt(keys, succeeded)
         if user is None:
-            record_failed_login(email_key)
-            record_failed_login(ip_key)
             with transaction(conn):
                 audit.log_event(conn, None, "user.login_failed", "user", None)
             return render_template("auth/login.html", error=_BAD_CREDS_MSG, email=email), 400
-        # A successful sign-in clears only this account's failures.
-        reset_login_failures(email_key)
         _sign_in(user)
         with transaction(conn):
             audit.log_event(conn, user["id"], "user.login", "user", user["id"])

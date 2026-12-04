@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import secrets
 import time
+from threading import RLock
 
 from flask import (
     Flask,
@@ -44,6 +45,12 @@ _CSRF_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _MAX_FAILURES = 5
 _WINDOW_SECONDS = 600
 
+def _login_target() -> str:
+    if not request.query_string:
+        return request.path
+    return f"{request.path}?{request.query_string.decode('latin-1')}"
+
+
 def login_required(view):
     """Require a signed-in user. GET redirects to sign-in; other methods 401."""
 
@@ -51,7 +58,7 @@ def login_required(view):
     def wrapped(*args, **kwargs):
         if g.get("user") is None:
             if request.method == "GET":
-                return redirect(url_for("auth.login", next=request.path))
+                return redirect(url_for("auth.login", next=_login_target()))
             abort(401)
         return view(*args, **kwargs)
 
@@ -67,7 +74,7 @@ def role_required(role: str):
         def wrapped(*args, **kwargs):
             if g.get("user") is None:
                 if request.method == "GET":
-                    return redirect(url_for("auth.login", next=request.path))
+                    return redirect(url_for("auth.login", next=_login_target()))
                 abort(401)
             if g.user["role"] != role:
                 abort(403)
@@ -105,22 +112,56 @@ def _recent_failures(key: str) -> list[float]:
 
 def is_login_blocked(key: str) -> bool:
     """True once there are at least 5 failures inside the window."""
-    return len(_recent_failures(key)) >= _MAX_FAILURES
+    with current_app.extensions["login_limiter_lock"]:
+        return len(_recent_failures(key)) >= _MAX_FAILURES
 
 
 def record_failed_login(key: str) -> None:
     """Record one failed attempt at the current time."""
-    _limiter().setdefault(key, []).append(time.monotonic())
+    with current_app.extensions["login_limiter_lock"]:
+        _limiter().setdefault(key, []).append(time.monotonic())
 
 
 def reset_login_failures(key: str) -> None:
     """Clear the failure history for a key (call after a successful sign-in)."""
-    _limiter().pop(key, None)
+    with current_app.extensions["login_limiter_lock"]:
+        _limiter().pop(key, None)
+
+
+def reserve_login_attempt(keys: tuple[str, str]) -> bool:
+    """Reserve one password verification for both limiter keys."""
+    state = current_app.extensions
+    with state["login_limiter_lock"]:
+        pending = state["login_attempts_pending"]
+        if any(len(_recent_failures(key)) + pending.get(key, 0) >= _MAX_FAILURES
+               for key in keys):
+            return False
+        for key in keys:
+            pending[key] = pending.get(key, 0) + 1
+        return True
+
+
+def finish_login_attempt(keys: tuple[str, str], succeeded: bool | None) -> None:
+    """Release the reservation and record a result, if verification finished."""
+    state = current_app.extensions
+    with state["login_limiter_lock"]:
+        pending = state["login_attempts_pending"]
+        for key in keys:
+            pending[key] -= 1
+            if not pending[key]:
+                del pending[key]
+        if succeeded is False:
+            for key in keys:
+                record_failed_login(key)
+        elif succeeded:
+            reset_login_failures(keys[0])
 
 
 def init_app(app: Flask) -> None:
     """Register hooks, Jinja globals and the per-app login limiter."""
     app.extensions["login_limiter"] = {}
+    app.extensions["login_limiter_lock"] = RLock()
+    app.extensions["login_attempts_pending"] = {}
 
     app.before_request(load_user)
     app.before_request(csrf_protect)

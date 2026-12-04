@@ -6,7 +6,7 @@ import sqlite3
 import pytest
 
 from app.applications import review_service
-from app.auth import routes as auth_routes
+from app import security
 from app.db import get_db
 from app.errors import ValidationError
 from app.jobs import service as jobs
@@ -17,12 +17,12 @@ def test_successful_login_resets_only_the_account_bucket(client, make_candidate,
     email = "valid-b13@example.com"
     make_candidate(email=email)
     reset_keys = []
-    monkeypatch.setattr(auth_routes, "reset_login_failures", reset_keys.append)
+    monkeypatch.setattr(security, "reset_login_failures", reset_keys.append)
 
     response = csrf_post(client, "/auth/login", {"email": email, "password": "Passw0rd!"})
 
     assert response.status_code == 302
-    assert reset_keys == [auth_routes.login_key(email, "")]
+    assert reset_keys == [security.login_key(email, "")]
 
 
 @pytest.mark.parametrize("action", ["apply", "delete"])
