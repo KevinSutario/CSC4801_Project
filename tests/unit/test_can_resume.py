@@ -20,8 +20,9 @@ def test_fp_can_1_profile_and_private_resume_rules(
     profile_service.save_profile(
         conn, owner_id, "Resume Owner", "Analyst", "Hong Kong", "Asia/Hong_Kong", "", "Python"
     )
-    resume_service.save_resume(conn, owner_id, "  Plain text resume  ")
-    assert resume_service.get_resume(conn, owner_id)["body"] == "Plain text resume"
+    original_resume = "  Plain text resume  "
+    resume_service.save_resume(conn, owner_id, original_resume)
+    assert resume_service.get_resume(conn, owner_id)["body"] == original_resume
     resume_service.save_resume(conn, owner_id, "Replacement resume")
     assert resume_service.get_resume(conn, owner_id)["body"] == "Replacement resume"
     row_count = conn.execute(
