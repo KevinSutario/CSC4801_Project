@@ -8,7 +8,7 @@
     <p>Only you can read your plain-text résumé.</p>
   </header>
   {% if read_only|default(false) %}
-    <div class="card"><pre>{{ body }}</pre></div>
+    <div class="card"><pre class="resume-text">{{ "\n" }}{{ body }}</pre></div>
   {% else %}
     {% if error %}<p role="alert">The resume needs fixing: {{ error }}</p>{% endif %}
     <form method="post">

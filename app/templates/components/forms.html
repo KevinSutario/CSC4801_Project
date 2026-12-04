@@ -18,7 +18,7 @@
   {% set help_id = name ~ "-help" %}
   <div class="field">
     <label for="{{ name }}">{{ label }}{% if required %} <span class="required-label">Required</span>{% endif %}</label>
-    <textarea id="{{ name }}" name="{{ name }}"{% if required %} required{% endif %}{% if help or error %} aria-describedby="{% if help %}{{ help_id }}{% endif %}{% if help and error %} {% endif %}{% if error %}{{ error_id }}{% endif %}"{% endif %}>{{ value }}</textarea>
+    <textarea id="{{ name }}" name="{{ name }}"{% if required %} required{% endif %}{% if help or error %} aria-describedby="{% if help %}{{ help_id }}{% endif %}{% if help and error %} {% endif %}{% if error %}{{ error_id }}{% endif %}"{% endif %}>{{ "\n" }}{{ value }}</textarea>
     {% if help %}<small class="field-help" id="{{ help_id }}">{{ help }}</small>{% endif %}
     {% if error %}<small class="field-error" id="{{ error_id }}">{{ error }}</small>{% endif %}
   </div>
