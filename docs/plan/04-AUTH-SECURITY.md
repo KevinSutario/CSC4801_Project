@@ -10,7 +10,7 @@ marks. This file is the spec, and it doubles as the checklist every reviewer use
 | Accounts | email + password + role (`candidate` or `employer`), chosen at sign-up |
 | Password hashing | `werkzeug.security.generate_password_hash(password)` (salted, scrypt by default). Verify with `check_password_hash`. Never store or log the password. |
 | Password rules | from the brief; default minimum 8 characters, maximum 128 |
-| Email | stripped and lower-cased; basic format check; unique (case-insensitive) |
+| Email | trimmed; local part case-folded, domain normalized to ASCII IDNA; unique by canonical key |
 | Sign-up errors | field messages, HTTP 400, form refilled except password |
 | Duplicate email | same generic message as other errors where the brief allows, to limit account probing |
 | Session | Flask signed cookie with user ID, role, CSRF token, and a random login token. SQLite holds the login token's digest and expiry. |

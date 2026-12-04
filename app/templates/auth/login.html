@@ -10,7 +10,7 @@
   <div class="card">
     <form method="post" action="/auth/login{% if request.args.get('next') %}?next={{ request.args.get('next')|urlencode }}{% endif %}">
       {{ csrf_field() }}
-      {{ field("email", "Email", value=email, type="email", required=True) }}
+      {{ field("email", "Email", value=email, required=True) }}
       {{ field("password", "Password", type="password", required=True) }}
       {{ button("Sign in") }}
     </form>

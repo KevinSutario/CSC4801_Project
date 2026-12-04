@@ -4,36 +4,29 @@ All writes run inside a single transaction(). Passwords are hashed with Werkzeug
 and never returned or logged. Rule limits are DEFAULT (not in brief), see T05 card.
 """
 
-import re
 import sqlite3
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app import audit
 from app.db import now_iso, transaction
+from app.email_identity import email_identity, has_ascii_controls
 from app.errors import ValidationError
 
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _ROLES = ("candidate", "employer")
-_EMAIL_MAX = 254
 _PW_MIN, _PW_MAX = 8, 128
 _NAME_MIN, _NAME_MAX = 1, 80
 _DUMMY_PASSWORD_HASH = generate_password_hash("unused-password")
-
-
-def _has_ascii_controls(text: str) -> bool:
-    return any(ord(character) < 32 or ord(character) == 127 for character in text)
 
 
 def _validate(email: str, password: str, role: str, display_name: str) -> tuple[str, str, dict]:
     """Return (clean_email, clean_name, errors). errors is empty when all valid."""
     errors: dict[str, str] = {}
 
-    clean_email = (email or "").strip().lower()
-    if not clean_email:
+    clean_email = email_identity(email or "")
+    if not (email or "").strip():
         errors["email"] = "Enter your email."
-    elif (len(clean_email) > _EMAIL_MAX or not _EMAIL_RE.match(clean_email)
-          or _has_ascii_controls(email)):
+    elif clean_email is None:
         errors["email"] = "Enter a valid email."
 
     if not password or not (_PW_MIN <= len(password) <= _PW_MAX):
@@ -48,7 +41,7 @@ def _validate(email: str, password: str, role: str, display_name: str) -> tuple[
     if role not in _ROLES:
         errors["role"] = "Choose a role."
 
-    return clean_email, clean_name, errors
+    return clean_email or "", clean_name, errors
 
 
 def register(conn: sqlite3.Connection, email: str, password: str, role: str,
@@ -62,12 +55,19 @@ def register(conn: sqlite3.Connection, email: str, password: str, role: str,
     if errors:
         raise ValidationError(errors)
 
+    password_hash = generate_password_hash(password)
     try:
-        with transaction(conn):
+        with transaction(conn, immediate=True):
+            existing = conn.execute(
+                "SELECT 1 FROM users WHERE email_key = ? LIMIT 1", (clean_email,)
+            ).fetchone()
+            if existing is not None:
+                raise ValidationError({"email": "That email cannot be used."})
             cursor = conn.execute(
-                "INSERT INTO users (email, password_hash, role, display_name, created_at)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (clean_email, generate_password_hash(password), role, clean_name, now_iso()),
+                "INSERT INTO users"
+                " (email, email_key, password_hash, role, display_name, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (clean_email, clean_email, password_hash, role, clean_name, now_iso()),
             )
             user_id = cursor.lastrowid
             if role == "candidate":
@@ -85,13 +85,20 @@ def register(conn: sqlite3.Connection, email: str, password: str, role: str,
 
 def authenticate(conn: sqlite3.Connection, email: str, password: str) -> dict | None:
     """Return the user dict (without password_hash) for valid credentials, else None."""
-    clean_email = (email or "").strip().lower()
+    email = email or ""
+    prior_spelling = email.strip().lower()
     row = None
-    if not _has_ascii_controls(email or ""):
-        row = conn.execute(
-            "SELECT id, email, password_hash, role, display_name FROM users WHERE email = ?",
-            (clean_email,),
-        ).fetchone()
+    if not has_ascii_controls(email):
+        rows = conn.execute(
+            "SELECT id, email, password_hash, role, display_name FROM users"
+            " WHERE email_key = ? OR (email_key IS NULL AND email = ?)",
+            (email_identity(email), prior_spelling),
+        ).fetchall()
+        if len(rows) == 1:
+            row = rows[0]
+        elif rows:
+            # Preserve each old account's own spelling when aliases collide.
+            row = next((account for account in rows if account["email"] == prior_spelling), None)
     password_hash = row["password_hash"] if row is not None else _DUMMY_PASSWORD_HASH
     password_matches = check_password_hash(password_hash, password or "")
     if row is None or not password_matches:
