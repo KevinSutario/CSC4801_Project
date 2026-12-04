@@ -421,14 +421,12 @@ def test_booking_requires_reviewed_start_time(client, conn, world, login_as, csr
     ).fetchone()["n"] == 0
 
 
+@pytest.mark.parametrize("legacy_id_reuse", [False, True], ids=["new-id", "legacy-reused-id"])
 def test_stale_confirmation_for_replaced_slot_is_rejected(
     client, conn, make_candidate, make_employer, make_job, make_application, make_slot,
-    login_as, csrf_post,
+    login_as, csrf_post, legacy_id_reuse,
 ):
-    """B10 (#47): the confirm form binds the starts_at the candidate saw. When
-    the employer deletes the slot and a replacement reuses its id, the stale
-    POST is refused and the candidate re-chooses; a fresh confirmation for the
-    replacement's real start books it."""
+    """Refuse stale forms after deletion, including a legacy replacement with the same ID."""
     emp = make_employer()
     job = make_job(emp)
     cand = make_candidate()
@@ -438,20 +436,28 @@ def test_stale_confirmation_for_replaced_slot_is_rejected(
     confirm = f"/candidate/applications/{app_id}/book/{old_slot}"
     old_form = _confirmation_form(client.get(confirm))
 
-    # The employer replaces the slot; INTEGER PRIMARY KEY reuses the freed id.
     slots.delete_slot(conn, emp, old_slot)
-    replacement = slots.create_slot(conn, emp, "2030-01-07", "12:00", "12:30", "UTC")
-    assert replacement == old_slot
+    if legacy_id_reuse:
+        # Insert directly to model a replacement created before ID reuse was prevented.
+        replacement = make_slot(emp, "2030-01-07T12:00:00Z", "2030-01-07T12:30:00Z")
+        assert replacement == old_slot
+    else:
+        replacement = slots.create_slot(conn, emp, "2030-01-07", "12:00", "12:30", "UTC")
+        assert replacement > old_slot
 
     stale = csrf_post(client, confirm, old_form)
-    assert stale.status_code == 403
-    assert b"has changed" in stale.data
+    if legacy_id_reuse:
+        assert stale.status_code == 403
+        assert b"has changed" in stale.data
+    else:
+        assert stale.status_code == 404
     assert _count_bookings(conn) == 0
     assert conn.execute(
         "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'booking.create'"
     ).fetchone()["n"] == 0
 
-    fresh = csrf_post(client, confirm, _confirmation_form(client.get(confirm)))
+    fresh_confirm = f"/candidate/applications/{app_id}/book/{replacement}"
+    fresh = csrf_post(client, fresh_confirm, _confirmation_form(client.get(fresh_confirm)))
     assert fresh.status_code == 302
     row = conn.execute("SELECT slot_id, application_id FROM bookings").fetchone()
     assert row["slot_id"] == replacement
