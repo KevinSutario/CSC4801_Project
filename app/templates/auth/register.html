@@ -10,7 +10,7 @@
   <div class="card">
     <form method="post" action="/auth/register">
       {{ csrf_field() }}
-      {{ field("email", "Email", value=email, error=errors.get("email"), type="email", required=True) }}
+      {{ field("email", "Email", value=email, error=errors.get("email"), required=True) }}
       {{ field("password", "Password", error=errors.get("password"), type="password", required=True, help="8 to 128 characters.") }}
       {{ field("display_name", "Display name", value=display_name, error=errors.get("display_name"), required=True) }}
       {{ select_field("role", "I am a", [("candidate", "Candidate"), ("employer", "Employer")], value=role, error=errors.get("role")) }}

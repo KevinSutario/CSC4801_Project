@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 
 from flask import current_app, g
 
+from .email_identity import email_identity
+
 # Every table in docs/plan/03-DATA-MODEL.md, in schema.sql order.
 REQUIRED_TABLES: tuple[str, ...] = (
     "users",
@@ -82,12 +84,22 @@ def upgrade_existing_schema() -> None:
     has_note = (
         "SELECT 1 FROM pragma_table_info('interview_slots') WHERE name = 'interview_note'"
     )
+    has_email_key = "SELECT 1 FROM pragma_table_info('users') WHERE name = 'email_key'"
     if missing - {"auth_sessions", "resume_files"}:
         return
-    if not missing and conn.execute(has_note).fetchone() is not None:
+    if (not missing and conn.execute(has_note).fetchone() is not None
+            and conn.execute(has_email_key).fetchone() is not None):
         return
 
     with transaction(conn, immediate=True):
+        if conn.execute(has_email_key).fetchone() is None:
+            conn.execute("ALTER TABLE users ADD COLUMN email_key TEXT")
+            rows = conn.execute("SELECT id, email FROM users").fetchall()
+            conn.executemany(
+                "UPDATE users SET email_key = ? WHERE id = ?",
+                ((email_identity(row["email"]), row["id"]) for row in rows),
+            )
+            conn.execute("CREATE INDEX ix_users_email_key ON users (email_key)")
         if "auth_sessions" in missing:
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS auth_sessions ("

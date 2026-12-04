@@ -24,6 +24,7 @@ from flask import (
 )
 
 from .db import get_db, transaction
+from .email_identity import email_identity
 
 # ---- Security headers (docs/plan/04-AUTH-SECURITY.md, exact list) -----------
 _CSP = (
@@ -96,7 +97,8 @@ def _limiter() -> dict[str, list[float]]:
 
 def login_key(email: str, ip: str) -> str:
     """Normalise an email+ip into a single limiter key."""
-    return f"{email.strip().lower()}|{ip}"
+    identifier = email_identity(email) or email.strip().lower()
+    return f"{identifier}|{ip}"
 
 
 def _recent_failures(key: str) -> list[float]:
