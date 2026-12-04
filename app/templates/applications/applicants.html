@@ -18,7 +18,7 @@
         <tbody>
           {% for a in applicants %}
             <tr>
-              <td>{{ a.candidate_name }}</td>
+              <td>{{ a.candidate_name }}<br><small>Application #{{ a.application_id }}</small></td>
               <td>{{ a.headline }}</td>
               <td>{{ a.score }}<br><small>Matched: {{ a.matched|join(", ") or "none" }}<br>Missing: {{ a.missing|join(", ") or "none" }}</small></td>
               <td>{% for s in a.skills %}{{ badge(s, "neutral") }}{% endfor %}</td>

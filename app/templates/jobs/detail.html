@@ -27,6 +27,10 @@
     <p class="job-description">{{ job.description }}</p>
   </div>
   {% if current_user and current_user.role == 'candidate' %}
-    {{ link_button("Apply to this job", "/jobs/" ~ job.id ~ "/apply", kind="primary") }}
+    {% if application_id is not none %}
+      {{ link_button("View your application", "/candidate/applications/" ~ application_id) }}
+    {% else %}
+      {{ link_button("Apply to this job", "/jobs/" ~ job.id ~ "/apply", kind="primary") }}
+    {% endif %}
   {% endif %}
 {% endblock %}
