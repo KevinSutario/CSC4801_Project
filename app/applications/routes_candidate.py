@@ -24,6 +24,8 @@ _BADGE_TONES = {
 def confirm(job_id: int):
     conn = get_db()
     job = get_job(conn, job_id)
+    if service.find_application_id(conn, g.user["id"], job_id) is not None:
+        raise Conflict("You have already applied to this job.")
     profile = get_profile(conn, g.user["id"])
     return render_template(
         "applications/confirm.html", job=job, profile=profile,
@@ -39,11 +41,6 @@ def submit(job_id: int):
     cover_note = request.form.get("cover_note", "")
     try:
         service.apply(conn, g.user["id"], job_id, cover_note)
-    except Conflict as exc:
-        return render_template(
-            "applications/confirm.html", job=job, profile=get_profile(conn, g.user["id"]),
-            cover_note=cover_note, message=exc.message, error=None,
-        ), 409
     except ValidationError as exc:
         error = exc.errors.get("cover_note")
         return render_template(

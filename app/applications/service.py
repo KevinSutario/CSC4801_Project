@@ -9,6 +9,14 @@ from app.form_text import normalize_newlines
 from app.jobs.service import get_job
 
 
+def find_application_id(conn: sqlite3.Connection, candidate_id: int, job_id: int) -> int | None:
+    row = conn.execute(
+        "SELECT id FROM applications WHERE job_id = ? AND candidate_id = ?",
+        (job_id, candidate_id),
+    ).fetchone()
+    return row["id"] if row else None
+
+
 def apply(conn: sqlite3.Connection, candidate_id: int, job_id: int, cover_note: str) -> int:
     """Apply once to an existing job, returning the new application id."""
     cover_note = normalize_newlines(cover_note).strip()
@@ -19,11 +27,7 @@ def apply(conn: sqlite3.Connection, candidate_id: int, job_id: int, cover_note: 
                 raise ValidationError(
                     {"cover_note": "Cover note must be 2000 characters or fewer."}
                 )
-            existing = conn.execute(
-                "SELECT id FROM applications WHERE job_id = ? AND candidate_id = ?",
-                (job_id, candidate_id),
-            ).fetchone()
-            if existing:
+            if find_application_id(conn, candidate_id, job_id) is not None:
                 raise Conflict("You have already applied to this job.")
             cursor = conn.execute(
                 "INSERT INTO applications"

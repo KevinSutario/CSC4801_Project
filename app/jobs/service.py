@@ -44,7 +44,7 @@ def _validate(title, description, location, employment_type, salary_min, salary_
     errors: dict[str, str] = {}
     clean: dict = {}
 
-    clean["title"] = (title or "").strip()
+    clean["title"] = normalize_newlines(title or "").strip()
     if not (1 <= len(clean["title"]) <= _TITLE_MAX):
         errors["title"] = f"Title is required (1 to {_TITLE_MAX} characters)."
 
@@ -134,11 +134,13 @@ def update_job(conn: sqlite3.Connection, employer_id: int, job_id: int, title: s
     instead of a phantom job.update or a job_skills FOREIGN KEY 500.
     """
     with transaction(conn, immediate=True):
-        get_owned_job(conn, employer_id, job_id)
+        owned_job = get_owned_job(conn, employer_id, job_id)
         clean, errors = _validate(title, description, location, employment_type,
                                   salary_min, salary_max, skills_text)
         if errors:
             raise ValidationError(errors)
+        if clean["title"] == normalize_newlines(owned_job["title"]):
+            clean["title"] = owned_job["title"]
         conn.execute(
             "UPDATE jobs SET title=?, description=?, location=?, employment_type=?,"
             " salary_min=?, salary_max=?, updated_at=? WHERE id=?",

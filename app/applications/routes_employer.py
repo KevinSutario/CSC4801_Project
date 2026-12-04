@@ -99,7 +99,10 @@ def set_status(application_id: int):
     app_row = _load_application_for_owner(conn, application_id)
     to = request.form.get("to", "")
     try:
-        review_service.set_status(conn, g.user["id"], application_id, to)
+        review_service.set_status(
+            conn, g.user["id"], application_id, to,
+            expected_status=request.form.get("expected_status", ""),
+        )
     except Forbidden:
         abort(403)
     except NotFound:
